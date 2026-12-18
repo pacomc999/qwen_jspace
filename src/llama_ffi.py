@@ -30,7 +30,7 @@ EvalCallback = CFUNCTYPE(c_bool, c_void_p, c_bool, c_void_p)
 LogCallback = CFUNCTYPE(None, c_int, c_char_p, c_void_p)
 
 
-# ---- Structs (copied from llama.h / ggml.h, build b13146) ----
+# ---- Structs (copied from llama.h / ggml.h, build b13146; MIT licence, see THIRD_PARTY.md) ----
 
 class ModelParams(Structure):
     """struct llama_model_params"""

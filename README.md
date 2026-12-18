@@ -115,3 +115,9 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `docs/report.md` | plan, theory, status, results |
 | `docs/related_work.md` | other people's work and what it means for us |
 | `docs/model_anatomy.md` | what the layers of a model are, with real numbers |
+
+## Licence
+
+[Apache License 2.0](LICENSE), Copyright 2026 Francisco Martinez Checa. This covers the code, the
+docs and the Qwen 4 lens file. A few parts come from others and some have their own terms, most
+of all the WikiText prompts: see [THIRD_PARTY.md](THIRD_PARTY.md).

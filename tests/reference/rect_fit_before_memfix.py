@@ -12,6 +12,9 @@ then ceil(d_target / dim_batch) backward passes. Backward pass k puts a one-hot
 "which output direction" marker at every valid position at once, so it yields
 dim_batch rows of J_l for every source layer l in one go. Rows are averaged
 over the valid source positions, then over prompts.
+
+Adapted from jlens/fitting.py, Copyright 2026 Anthropic PBC, Apache License 2.0.
+What we changed: see THIRD_PARTY.md.
 """
 
 import csv
