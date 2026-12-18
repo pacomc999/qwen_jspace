@@ -1,0 +1,523 @@
+# Finding the J-space of Qwen 4: project plan and theory
+
+*Francisco Martinez Checa, started 10 December 2026. Living document: results get added as jobs finish.*
+
+## Summary
+
+The **J-space** is the set of things a language model is "getting ready to say" at each
+layer of its processing, a kind of working memory you can read and edit. Anthropic found it
+in Claude in July 2026 with a new tool, the **Jacobian lens (J-lens)**, and published the code.
+
+Lenses already exist for many open models, including small Qwen 3.5 models, so we can play
+with J-space on the laptop today. **No lens exists yet for Qwen 4** (Qwen4-35B-A3B, released
+4 December 2026). Fitting one is this project's main goal, and it runs as batch jobs on
+a CPU cluster.
+
+Qwen 4 has an unusual inside: it carries **four parallel residual streams**
+("hyper-connections"). Anthropic's code assumes one, so we adapted the maths to a
+rectangular Jacobian (section 4). Other people's work, and what it means for us, is in
+`docs/related_work.md`.
+
+Status on 14 December 2026:
+
+| Status | Item |
+|---|---|
+| done | laptop: J-lens reads, steers and swaps Qwen3.5-4B (llama.cpp, `laptop/README.md`) |
+| done | corpus of 1000 WikiText prompts, same source as the published lenses |
+| done | tests: our fit equals Anthropic's; tiny random Qwen 4 passes; memory fix bit-identical; eval scripts match Anthropic's `apply` and the replication's code |
+| done | **the first Qwen 4 lens**: 100 prompts of 64 tokens, finished 12 December 23:59 (section 6.1) |
+| done | pipeline check: our Qwen3.5-0.8B lens agrees with the published one, 86.5% same top word (section 6.1) |
+| done | the lens has settled; more prompts would not change the readouts (section 6.2) |
+| done | it reads the model's next word in the middle layers 4 times better than the logit lens (section 6.3) |
+| done | scrambled-text control: the real lens beats it on 5 of 6 of Anthropic's evaluation sets, where the replication's lenses lost on all 6 (section 6.4) |
+| done | **Qwen 4 on the laptop**: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens; swapping does not work yet (`laptop/README.md`) |
+| next | swap at the concept tokens only; why the scrambled lens wins on typo; what the four streams hold |
+
+---
+
+## 1. The idea in one picture
+
+A transformer processes text in layers. After each layer, every token position holds a
+vector, the **residual stream**, that later layers read from and write to. The question
+interpretability asks: *what is in that vector?*
+
+```
+ tokens  ->  [layer 0] -> [layer 1] -> ... -> [layer L]  ->  output layer  ->  next word
+                  h_0         h_1                h_L
+                   \__________ what is in here? _____/
+```
+
+The J-lens answers: *"if this vector were left alone, what words would it push the model to
+say, now or a bit later?"* Those words are the J-space content.
+
+---
+
+## 2. Theory
+
+### 2.1 The starting point: the logit lens
+
+The simplest idea is to take a middle-layer vector `h_l` and feed it straight into the
+model's output layer, as if it were the last layer:
+
+```
+logit_lens_l(h) = W_U · norm(h_l)
+```
+
+`W_U` is the unembedding (output) matrix that turns a vector into a score for every word.
+
+This works near the end of the model but gives noise in the middle, because middle layers
+store information in a different "coordinate system" from the one the output layer expects.
+Our own first run on the laptop (Qwen3.5-0.8B, prompt *"Fact: The number of legs that a
+spider has is"*, reading the last token) shows this:
+
+| layer | J-lens top words | logit lens top words |
+|---|---|---|
+| 6 | 'is', 'omorphic', 'number', 'is', 'coins' | '出奇', 'multiplying', 'multiplic', 'projec' |
+| 8 | 'number', 'omorphic', 'mathematics', 'counting' | 'ihe', 'latego', 'юрпри', 'vaard' |
+| 16 | 'variable', 'number', 'NUMBER' | 'propor', '取决于', 'vara', 'abela' |
+| 22 | 'equal', 'determined', 'related' | 'equal', 'EQUAL', 'exactly' |
+
+From layer 6 on, the J-lens reads "number", "counting", "mathematics", while the logit lens
+shows fragments in Chinese, Russian and Dutch until the very last layers. (This small model
+never actually says "8" here; it continues with "equal to".)
+
+### 2.2 The Jacobian lens
+
+The fix is to **translate** `h_l` into the last layer's coordinates before decoding. The
+translation is a matrix: the **Jacobian** `J_l`, which says how a small change in `h_l`
+changes the final vector `h_L`:
+
+```
+J_l = E[ ∂h_L / ∂h_l ]          (a d × d matrix, d = width of the residual stream)
+
+J_lens_l(h) = softmax( W_U · norm( J_l · h ) )
+```
+
+`E[...]` is an average: over many prompts, over source positions, and (the key detail) over
+**all later positions**, not only the next one:
+
+```
+for source position p:   sum over p' ≥ p of  ∂h_L[p'] / ∂h_l[p]
+```
+
+So `J_l · h` answers *"what will this vector make the model say from here on"*, not only
+*"what is the next word"*. Hence **"poised to verbalize"**: the J-space holds words the model is
+getting ready to say *at some point soon*.
+
+Why an average works at all: the true Jacobian changes with every prompt, but the paper finds
+that its average is a good, stable translation. Quality saturates quickly; about 100 prompts
+are "usable" and the published lenses use 1000 prompts of 128 tokens.
+
+### 2.3 How the Jacobian is computed (the costly part)
+
+Backpropagation gives one *row* of a Jacobian per backward pass: put a marker
+("cotangent") on one output direction and see which input directions it comes from. The
+code puts that marker at every later position at once (that gives the sum over `p'`), and
+batches `dim_batch` copies of the prompt so each backward pass fills `dim_batch` rows:
+
+```
+cost per prompt = 1 forward pass + (d / dim_batch) backward passes
+                  each backward pass sees dim_batch × seq_len tokens
+```
+
+| model | d | passes per prompt (dim_batch 8) |
+|---|---|---|
+| Qwen3.5-0.8B | 1024 | 128 |
+| Qwen3.5-4B | 2560 | 320 |
+| Qwen4-35B-A3B | 2048 (target) | 256 |
+
+One pass for all layers: a single backward pass gives the rows for every source layer at
+once, so the number of layers does not multiply the cost.
+
+### 2.4 From lens to J-space
+
+Each vocabulary word `t` has a **J-lens vector** at layer `l`:
+
+```
+v_{l,t} = J_lᵀ · u_t        (u_t = row of W_U for word t)
+```
+
+It is the direction in layer `l` that, after translation, points at word `t`. The
+**J-space** is then the set of activations that can be written as a *sparse, non-negative*
+mix of a few of these vectors (the paper uses at most about 25):
+
+```
+h_l ≈ Σ c_t · v_{l,t},   c_t ≥ 0,   at most ~25 nonzero
+```
+
+The paper finds the mix with *gradient pursuit*, a greedy sparse-coding method. Key findings
+(Claude Sonnet 4.5):
+- The workspace lives in the **middle of the network**, roughly layers 38 to 92 on a 0 to 100
+  scale. Early layers are noisy; final layers only show the next token.
+- It holds **about 25 items** at most, and explains **at most about 10%** of the activation
+  variance beyond a random baseline. It is a small, special part of the residual stream.
+- Removing J-space content keeps the model fluent, but **multi-step reasoning drops to near
+  zero**. That is why it is called a workspace: thinking happens there, talking does not
+  need it.
+- Anthropic's word for it: a **flashlight, not an overhead lamp**. Not seeing something in
+  the J-lens does not mean it is absent.
+
+### 2.5 Playing with it: interventions
+
+The fun starts when you **write** to the J-space instead of only reading it.
+
+| Intervention | Formula | Paper example |
+|---|---|---|
+| **Steer** | `h ← h + α · v_t` | inject "lightning": the model starts talking about lightning |
+| **Swap** | `c = V⁺h`, `h ← h + V(σ(c) − c)` with `V = [v_s, v_t]` | "spider" → "ant": legs answer changes from 8 to 6 |
+| **Ablate** | remove the top J-space components | reasoning collapses, fluency stays |
+
+In the swap, `V⁺` is the pseudoinverse and `σ` exchanges the two coefficients, so only the
+"spider" and "ant" amounts trade places and everything else in `h` stays.
+
+Reported success rates: two-hop swaps (like spider → ant → 6 legs) work in 54 to 70% of
+cases; France → China changes capital, language, continent and currency answers in 76 of 192
+cases, 101 of 192 when the swap is doubled. Number words swap poorly, and only concepts that
+are a **single token** can be used.
+
+### 2.6 J-space and abliteration
+
+Abliteration removes the "refusal direction" from a model's weights so it stops refusing
+(the 2024 method by Arditi et al.). A third-party model, *qwen3.5-9b-jspace-abliterated*,
+claims a J-space version: remove the refusal direction only where it lives in the
+workspace, weighting full-attention layers 1.0 and linear-attention layers 0.4. This is
+unverified but a natural experiment for us: compare where refusal sits in the J-space before
+and after, and whether it shows up as words like "cannot" or "harmful" in the lens.
+
+---
+
+## 3. What already exists
+
+The Neuronpedia lens collection (`huggingface.co/neuronpedia/jacobian-lens`) has fitted
+J-lenses for many models. For Qwen:
+
+| Model | Lens | Notes |
+|---|---|---|
+| Qwen3.5-0.8B, 2B, 4B, 9B-Base, 27B | yes | same hybrid attention as Qwen 4, no hyper-connections |
+| Qwen3.6-27B | yes | fitted by Anthropic's interpretability team |
+| Qwen3 1.7B to 32B, Qwen2.5 | yes | older architecture |
+| **any 35B-A3B mixture-of-experts Qwen** | **no** | |
+| **Qwen 4** | **no** | our target |
+
+They were fitted on an NVIDIA B200 GPU with 1000 WikiText-103 prompts of 128 tokens. The
+0.8B lens took about 1.5 seconds per prompt there.
+
+### Other people's work
+
+Replications, critiques, lenses for MoE and multi-stream models, less noisy lenses (J++) and
+experiments we can copy are collected in **`docs/related_work.md`**, with what each means for
+us. In short: a DeepSeek-V4-Flash lens exists but averages its 4 streams (no per-stream
+analysis); 100 prompts is plenty; plain J-lenses are noisy, most on MoE models; and readouts
+need controls (shuffled text, logit lens) before we trust them.
+
+---
+
+## 4. Qwen 4 and what we had to change
+
+### 4.1 The architecture
+
+From the model config and the transformers source (`modeling_qwen4_moe.py`):
+
+| Part | Value | Meaning for us |
+|---|---|---|
+| layers | 40 | 3 linear-attention (Gated DeltaNet) + 1 full-attention, repeated 10× |
+| width | 2048 | size of the output vector |
+| experts | 256, 8 active per token | only ~3B of 35B weights work per token |
+| **hyper-connections** | `hc_count = 4` | each layer carries **4 × 2048 = 8192** numbers per token |
+| PLE n-gram tables | 20.5B weights, fed in at the second layer | huge lookup tables (hashed 3-grams); only rows for the input are read |
+| total weights | 56.8B (113 GB in bfloat16) | the full model fits our 128 GiB only just |
+
+### 4.2 The problem
+
+Anthropic's code assumes every layer outputs a vector of the same width `d`, so every
+`J_l` is a square `d × d` matrix. In Qwen 4 the layers output 8192 numbers (4 streams), and
+only at the end a **mixer** (`hyper_connection_mixer`) normalises and combines them into one
+2048-wide vector, which goes straight into the output layer.
+
+### 4.3 The fix (our contribution)
+
+We treat the mixer as the final "layer" and let the Jacobians be **rectangular**:
+
+```
+J_l = E[ ∂(mixer output) / ∂h_l ]     shape 2048 × 8192
+J_lens_l(h) = softmax( W_U · J_l · h )   (no extra norm: the mixer already normalised)
+```
+
+- `src/qwen4_lens_model.py` exposes the 40 decoder layers plus the mixer as 41 "layers".
+- `src/rect_fit.py` is Anthropic's estimator with the square assumption removed. On a normal
+  model it gives exactly the same Jacobians (checked by `tests/test_rect_fit.py`).
+- The cost does not grow: still 2048 / dim_batch backward passes, because the number of
+  passes depends on the **target** width (2048), not the source width (8192).
+- The lens file is 40 × 2048 × 8192 numbers, about 1.3 GB in float16.
+
+**Tests (10 December):**
+
+| Test | Result |
+|---|---|
+| `tests/test_rect_fit.py`: Qwen3.5-0.8B, our fit vs Anthropic's, layers 8 and 16 | identical (relative difference 0.0) |
+| `tests/test_qwen4_tiny.py`: random Qwen 4 shrunk to width 64, 4 layers | adapter reproduces the model's own logits |
+| | J_l has shape 64 × 256 (= 4 streams × 64) |
+| | one J entry vs brute-force finite differences: −0.07330 vs −0.07333 |
+| | lens applies and decodes to the full 248,320-word vocabulary |
+
+The tiny test needs Python 3.11, because transformers' development version does.
+
+A J-lens vector for Qwen 4 is now 8192-wide: it says how much of word *t* sits in **each of
+the four streams**. That leads to a question we have not seen asked anywhere (a DeepSeek-V4
+lens exists, see `related_work.md`, but it averages the streams): *do the four streams carry
+different parts of the workspace?*
+
+### 4.4 Running on a CPU
+
+- transformers runs Qwen 4's special layers (Gated DeltaNet, causal convolution) with plain
+  PyTorch fallbacks when the GPU kernels are missing. They are slower but correct, and
+  backpropagation works through them.
+- Memory: the text model without the vision tower and the extra prediction layer is about
+  111 GB in bfloat16. A 126 GiB job is 135 GB, which leaves about 24 GB. The fit itself
+  needs about 5.4 GB of that for the Jacobians (the running sum plus one prompt, each
+  40 × 2048 × 8192 float32 numbers), plus the backward-pass graph. Job 2 measures whether
+  it all fits.
+- Tokenizer: Qwen 4's official tokenizer runs custom code from the model page and needs
+  `tiktoken`. Its README says Qwen 4 uses the same vocabulary as Qwen 3.5, and we checked:
+  same vocabulary size (248,320), same end token (248044), and the README's example sentence
+  gives exactly the same token ids. Only special chat tags such as `<think>` differ, and
+  WikiText never contains them. So we use the Qwen 3.5 tokenizer for fitting. For chat
+  experiments later, use the official one.
+- The Qwen 4 jobs ran on AMD EPYC 9654 processors, which compute bfloat16 in hardware.
+
+---
+
+## 5. Project plan
+
+### Phase 0: ready (10 December)
+Everything in the status table above.
+
+### Phase 1: first jobs (11 December)
+
+| Job | What |
+|---|---|
+| 1 | our own Qwen3.5-0.8B lens, compared with the published one (hours) |
+| 2 | Qwen 4 memory and speed (about 4 h) |
+
+**Decision point after job 1:** do our lens and the published one agree (compare_lenses.py
+prints the top-word agreement)? If not, the pipeline has a bug; fix before spending days on
+Qwen 4.
+
+**Decision point after job 2:**
+
+| Job 2 result | Next step |
+|---|---|
+| runs, under ~30 s per pass | job 3 with 50 to 100 prompts of 64 tokens (1 to 5 days) |
+| runs, much slower | fewer prompts, only middle layers (`--layers 10-30`), or 32-token prompts |
+| out of memory | keep the 20.5B n-gram table on disk (memory-mapped) instead of in RAM; see risks |
+| transformers error | pin a working transformers commit, or patch the adapter |
+
+### Phase 2: the Qwen 4 lens (from 12 December)
+`src/fit_lens.py` is resumable: it saves after every prompt, so when the time limit
+(120 h) ends a run, sending it again continues. Several shorter runs on different prompt
+ranges (`--start`) could be merged with `JacobianLens.merge`.
+
+### Phase 3: playing
+
+| Experiment | Where | Needs |
+|---|---|---|
+| Read the workspace on many prompts | laptop | published Qwen 3.5 lenses (now) |
+| Does it think in English? Spanish and German prompts | laptop | same |
+| Swap spider → ant, France → China | laptop | a swap script (to write) |
+| Inject a concept and ask the model what it is thinking about | laptop | a steering script |
+| Qwen 4: the same, plus *what do the four streams hold?* | cluster | our Qwen 4 lens |
+| Refusal in the J-space, J-space abliteration | cluster | lens + refusal prompts |
+
+### Phase 4: a laptop version (after the main lens)
+
+Goal: read Qwen 4's J-space on the laptop, offline. Fitting needs a big machine (backward passes,
+memory); using a lens needs only forward passes, which llama.cpp can do on the laptop with a
+compressed (GGUF, 3 to 4 bit, ~29 GB, on the external SSD D:) model.
+
+1. **Check first (cheap, ~1 h on the cluster):** run ~50 sentences through the compressed weights
+   (exactly the GGUF file used on the laptop, unpacked in PyTorch) and through the full
+   model; compare the full lens's top words. Forward passes only.
+2. **If they agree well** (say over 80% same top word): use the full lens with the
+   compressed model, no second fit.
+3. **If not:** fit a second lens on the compressed weights. Same code and same cost as the
+   full fit, because PyTorch unpacks the weights to full size anyway.
+4. **Laptop reading and editing: built and working on Qwen3.5-0.8B (2026-12-10).**
+   `src/play.py` runs a GGUF model in llama.cpp, catches every layer output through
+   llama.cpp's tensor callback, applies the lens in numpy, and can rewrite a layer before
+   the next one uses it, then keep generating. Results in `laptop/README.md` (France to
+   China swap: Paris to Beijing, Euro to Yuan). For Qwen 4: llama.cpp supports it
+   (`qwen4exp`); its layer output `l_last` holds all 4 streams (8192 numbers), so the
+   same callback can read and edit them exactly. llama.cpp's own "control vectors" would
+   add one 2048 vector to all 4 streams, only an approximation, so we do not use them.
+   Still needed: the readout through Qwen 4's mixer in numpy, and the speed of a 27 to
+   35 GB file on 16 GB of RAM.
+
+### Time estimates
+
+Measured on the laptop (Ryzen 5 5500U, 6 cores): Qwen3.5-0.8B, one prompt of 48 tokens with
+dim_batch 32 took **734 s** (second prompt 743 s), about **23 s per backward pass** of 1536 tokens. That uses the
+slow plain-PyTorch path for the linear-attention layers.
+
+Rough guesses for the cluster, to be replaced by job 1 and 2 measurements:
+
+| Job | Guess |
+|---|---|
+| 01, 0.8B, 100 prompts × 128 tokens | 3 to 15 hours |
+| 02, Qwen 4, 1 prompt × 64 tokens | 20 min to 3 h |
+| 03, Qwen 4, 50 prompts × 64 tokens | 1 to 6 days |
+
+### Risks
+
+| Risk | Likelihood | Fallback |
+|---|---|---|
+| Qwen 4 does not fit in 126 GB | medium | memory-map the n-gram table; or use Qwen3.6-35B-A3B (no hyper-connections, ~70 GB) |
+| too slow on CPU | medium | fewer prompts, shorter prompts, middle layers only |
+| lens quality poor with few prompts | low | the README says ~100 prompts are usable; compare with 0.8B results |
+| transformers dev version changes | low | the setup log records the version (5.28.0.dev0) |
+
+---
+
+## 6. Results (12 to 14 December)
+
+### 6.1 The fit, and a check of the pipeline
+
+- **Qwen 4 lens:** 100 WikiText prompts of 64 tokens, 256 backward passes each, run as a chain
+  of 14 jobs of 4 h. Finished 12 December 23:59. One prompt took 16 to 59 min depending on
+  the node; peak memory 100 to 110 GB of 128.
+- **Pipeline check:** we fitted Qwen3.5-0.8B with our code (100 prompts) and compared it
+  with the published lens. The Jacobians differ by 17% in the first layers and 2% in the last.
+  The two lenses pick the same top word **86.5%** of the time, above our 80% rule. So our
+  pipeline reproduces Anthropic's, and the Qwen 4 lens is built the same way.
+
+### 6.2 Has the lens settled? (`eval_lens.py`)
+
+We saved the lens after 32, 70 and 100 prompts and measured how much the Jacobians moved:
+
+| Step | Change of J (average over layers) |
+|---|---|
+| 32 to 70 prompts | 16.7% |
+| 70 to 100 prompts | 8.4% |
+| estimated distance of the 100-prompt lens from a perfect one | 12.9% |
+
+If the remaining change is only the luck of which prompts were drawn, the first step should be
+1.99 times the second. It is 1.97. So the lens has no systematic drift left, only noise that
+shrinks slowly (halving it needs 4 times the prompts). The readouts below barely change between
+32 and 100 prompts, so **fitting more prompts is not worth it.**
+
+### 6.3 Does it read the model? (held-out prompts)
+
+On 40 prompts the fit never saw (900 and up), at every layer and position: is the lens's top
+word the word the model will actually predict? Baseline: the plain logit lens (for Qwen 4:
+mix the 4 streams with the model's own mixer, then decode).
+
+| Layers | Logit lens top-1 | J-lens top-1 (100 prompts) | Logit lens top-5 | J-lens top-5 |
+|---|---|---|---|---|
+| 0 to 12 | 0.9% | 2.8% | 2.2% | 6.9% |
+| 13 to 25 | 2.1% | **8.4%** | 5.5% | **18.5%** |
+| 26 to 39 | 33.6% | 30.3% | 50.9% | 47.3% |
+
+- In the middle layers, the J-lens sees the coming word **4 times more often** than the logit lens.
+- In the last layers the logit lens wins. At layer 39 it is exactly the model's output (98.1%),
+  while the J-lens gets about 75%: an average Jacobian cannot copy the mixer, which is not
+  linear. This matches Anthropic: the J-lens is for the middle, not the end.
+- The 32, 70 and 100 prompt lenses score within 0.4 points of each other.
+- Fact prompts: "Paris" appears from layer 32; "euros" at 32 to 36; "Celsius" and "masculine" at 32.
+
+### 6.4 The replication's tests: real lens vs scrambled lens (`run_evals.py`)
+
+**Why:** the independent replication (`amaljithkuttamath/jlens-replication`, see
+`related_work.md`) fitted a control lens on text with its words shuffled inside each prompt.
+Such a lens cannot learn what the model is planning, only which words are around. His
+scrambled lenses did as well as or better than the real ones on **all 6** of Anthropic's
+evaluation sets, for both of his models: a strong hint that their lenses read word identity,
+not a workspace. We repeated the test on Qwen 4: a scrambled lens with 32 prompts (same
+prompts, same settings) against our real lens at 32 prompts.
+
+**Probing:** for each item of Anthropic's sets (multihop, multilingual, poetry, order of
+operations, association, typo), the best rank of the hidden intermediate word over all layers.
+MRR is the average of 1 / rank (1.0 means always first).
+
+| Set (items) | Logit lens | Real, 32 | Real, 100 | Scrambled, 32 |
+|---|---|---|---|---|
+| multihop (84) | 0.29 | **0.41** | 0.40 | 0.36 |
+| multilingual (107) | 0.28 | **0.34** | 0.33 | 0.25 |
+| poetry (98) | 0.25 | **0.28** | 0.28 | 0.25 |
+| order-ops (55) | 0.27 | 0.47 | **0.49** | 0.33 |
+| association (102) | 0.03 | 0.08 | **0.08** | 0.07 |
+| typo (96) | 0.60 | 0.34 | 0.34 | **0.89** |
+
+- The real lens beats the scrambled one on **5 of 6 sets**, clearly so on order-ops and
+  multilingual. pass@1 and pass@10 tell the same story (pass@1 ties on association).
+- Typo goes the other way, strongly: even the logit lens beats the real lens. Our guess (not
+  tested yet): the typo answer is close to the word already in the text, which is exactly what a
+  scrambled lens learns, while the real lens looks ahead to the next words.
+- Multihop skipped 9 of 93 items, whose answers are more than one token.
+
+**Truncation:** the replication's three probes. Cut the prompt just before the clue: a lens that
+still finds the concept is guessing, not reading. Count of layers with the concept in the top 5
+(full prompt / cut prompt), read at the second-to-last token (-2) and the last token (-1):
+
+| Probe | Logit lens | Real, 100 | Scrambled, 32 |
+|---|---|---|---|
+| spider, -2 | 1 / 0 | 5 / 0 | **19** / 0 |
+| spider, -1 | 0 / 0 | 0 / 0 | 0 / 2 |
+| italy, -2 | 6 / 0 | **17** / 0 | 10 / 0 |
+| italy, -1 | 0 / 0 | **10** / 0 | 8 / 0 |
+| canada, -2 | 0 / 0 | 3 / 0 | **4** / 0 |
+| canada, -1 | 0 / 0 | **10** / 0 | 6 / 0 |
+
+Nothing leaks: the cut prompts give 0 everywhere except 2 layers of the scrambled lens on
+spider. The real lens wins on italy and canada; spider favours the scrambled lens, like typo.
+
+**Ablation:** remove one direction from the middle layers (13 to 25) and measure how much the
+model's log-probability of the right answer drops. A direction the model really uses should hurt.
+
+| Set (items) | Unembedding row | Real, 32 | Real, 100 | Scrambled, 32 |
+|---|---|---|---|---|
+| multihop (78) | -0.04 | -0.45 | -0.43 | **-0.60** |
+| multilingual (79) | -0.04 | -0.18 | -0.14 | -0.06 |
+| order-ops (32) | -0.07 | +0.03 | -0.02 | -0.02 |
+
+- The plain unembedding direction does almost nothing.
+- Multilingual: the real directions hurt 2 to 3 times more than the scrambled one.
+- Multihop: the scrambled direction hurts most, so no win for the real lens here.
+- Order-ops: too few items and too small numbers to read.
+
+**Verdict:** our Qwen 4 lens passes the control the replication's lenses failed, on 5 of 6
+sets, but not cleanly: typo, spider and the multihop ablation favour the scrambled lens. Caveats:
+one scrambled lens with one shuffle; his models and prompt counts differ from ours (he used 25
+prompts); 32 to 107 items per set.
+
+---
+
+## 7. Glossary
+
+| Term | Meaning |
+|---|---|
+| residual stream | the vector at each token position that every layer reads from and adds to |
+| logit lens | decode a middle-layer vector directly with the output layer |
+| Jacobian | matrix of how each output number changes when each input number changes |
+| J-lens | logit lens after translating with the average Jacobian |
+| J-space / workspace | the few word-directions active in the middle layers |
+| cotangent | the "which output direction" marker sent backwards in backpropagation |
+| hyper-connections | Qwen 4's 4 parallel residual streams |
+| MoE | mixture of experts: many small sub-networks, a few chosen per token |
+| abliteration | deleting the refusal direction from a model's weights |
+| scrambled (control) lens | a lens fitted on prompts with their words shuffled; can only learn word identity |
+| MRR | mean reciprocal rank: average of 1 / rank of the right word (1.0 = always first) |
+| pass@k | share of hidden words that reach the top k at some layer |
+| settling | how much the lens still changes as prompts are added |
+
+## 8. Sources
+
+The full literature list, with what each source means for us, is in `docs/related_work.md`.
+
+- Anthropic, [Global workspace research post](https://www.anthropic.com/research/global-workspace)
+- [Verbalizable Representations Form a Global Workspace in Language Models](https://transformer-circuits.pub/2026/workspace/index.html) (paper)
+- [anthropics/jacobian-lens](https://github.com/anthropics/jacobian-lens) (code, Apache 2.0)
+- [J-Space: Yet Another LLM Mind Reader?](https://huggingface.co/blog/dlouapre/j-space) (Hugging Face blog)
+- [neuronpedia/jacobian-lens](https://huggingface.co/neuronpedia/jacobian-lens) (published lenses)
+- [amaljithkuttamath/jlens-replication](https://github.com/amaljithkuttamath/jlens-replication) (independent replication, Apache 2.0, mostly negative results)
+- [MIT Technology Review article](https://www.technologyreview.com/2026/07/09/1140293/anthropic-found-a-hidden-space-where-claude-puzzles-over-concepts/)
+- [qwen3.5-9b-jspace-abliterated](https://featherless.ai/models/jwest33/qwen3.5-9b-jspace-abliterated) (third-party, unverified)
+- [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and transformers `models/qwen4_moe`

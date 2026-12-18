@@ -1,0 +1,21 @@
+# Python environment and caches
+.venv/
+__pycache__/
+
+# Anthropic's jlens code is cloned here by hand (see README), not part of this repo
+jacobian-lens/
+
+# Big outputs: lenses, checkpoints, model weights
+results/
+*.pt
+*.safetensors
+
+# Laptop play downloads and exports (see laptop/README.md): llama.cpp build, GGUF files, lens packs
+laptop/llama_cpp/
+laptop/models/
+laptop/lens_packs/
+*.gguf
+
+# Private working notes
+CLAUDE.local.md
+private_notes/

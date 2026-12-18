@@ -1,0 +1,400 @@
+<!DOCTYPE html><html><head><meta charset='utf-8'><title>Inside Qwen3.5-4B: what the layers are</title><style>
+body { font-family: Georgia, serif; max-width: 46rem; margin: 3rem auto; padding: 0 1rem;
+       line-height: 1.6; color: #222; background: #fdfcf9; }
+h1, h2, h3 { font-family: Helvetica, Arial, sans-serif; color: #1a3a5c; }
+h1 { font-size: 1.9rem; border-bottom: 3px solid #1a3a5c; padding-bottom: .4rem; }
+h2 { margin-top: 2.5rem; border-bottom: 1px solid #ccd; padding-bottom: .2rem; }
+table { border-collapse: collapse; margin: 1rem 0; font-size: .92rem; width: 100%; }
+th, td { border: 1px solid #ccd; padding: .35rem .6rem; text-align: left; vertical-align: top; }
+th { background: #eef2f7; }
+code { background: #f0f0ec; padding: .1rem .3rem; border-radius: 3px; font-size: .9em; }
+pre { background: #f0f0ec; padding: .8rem 1rem; overflow-x: auto; border-radius: 4px; }
+pre code { background: none; padding: 0; }
+hr { border: none; border-top: 1px solid #ccd; margin: 2.5rem 0; }
+</style></head><body><h1>Inside Qwen3.5-4B: what the layers are</h1>
+<p>A guide to the parts of the model we play with, using <strong>real numbers measured on our
+own copy</strong> (Qwen3.5-4B, Q4_K_M, 2026-12-10). Every measurement can be repeated in
+<code>notebooks/anatomy.ipynb</code>.</p>
+<h2>1. The big picture</h2>
+<p>A language model does one thing: given some text, give a score to every possible next
+token. Writing a whole answer is that step in a loop: pick the best token, add it to the
+text, run again.</p>
+<pre><code> &quot;A spider has&quot;
+       |
+       v   1. split into tokens          [&quot;A&quot;, &quot; spider&quot;, &quot; has&quot;]
+       v   2. look up each token          3 lists of 2560 numbers   (embedding table)
+       v   3. 32 layers update the lists  each layer adds a little   (the residual stream)
+       v   4. final norm + word table     248,320 scores for the next token
+       v   5. pick the best               &quot; eight&quot;
+       |
+       +---&gt; add &quot; eight&quot; to the text, go back to 1 (only the new token is computed)
+</code></pre>
+<p>Steps 2 and 4 use the <strong>same table</strong> (the model is "tied"): the list of numbers that
+means "spider" on the way in is also the pattern that makes the model say "spider" on the
+way out.</p>
+<h2>2. Tokens</h2>
+<p>The model never sees letters, only <strong>tokens</strong>: pieces of text from a fixed list of
+<strong>248,320</strong>. Common words are one token, rare words are split:</p>
+<table>
+<thead>
+<tr>
+<th>Text</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>" spider"</code></td>
+<td><code>" spider"</code> (one token, <strong>with its leading space</strong>)</td>
+</tr>
+<tr>
+<td><code>" tarantula"</code></td>
+<td><code>" tar"</code>, <code>"ant"</code>, <code>"ula"</code></td>
+</tr>
+<tr>
+<td><code>"The Eiffel Tower"</code></td>
+<td><code>"The"</code>, <code>" Eiff"</code>, <code>"el"</code>, <code>" Tower"</code></td>
+</tr>
+</tbody>
+</table>
+<p>This is why our swaps need single-token words with the space: <code>" spider"</code> and <code>"spider"</code>
+are different tokens.</p>
+<h2>3. The embedding table: meaning as directions</h2>
+<p>Each token has one row in a table: <strong>2560 numbers</strong>. Think of it as an arrow in a
+2560-dimensional space. Training arranges the arrows so that <strong>related words point in
+similar directions</strong>. Measured on our model (similarity 1 = same direction, 0 = unrelated):</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Closest rows in the table</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>" spider"</code></td>
+<td><code>" Spider"</code> 0.68, <code>" spiders"</code> 0.64, <code>"蜘蛛"</code> (Chinese) 0.60, <code>" snake"</code> 0.30</td>
+</tr>
+<tr>
+<td><code>" Paris"</code></td>
+<td><code>"Paris"</code> 0.76, <code>"巴黎"</code> (Chinese) 0.60, <code>" PARIS"</code> 0.48, <code>" London"</code> 0.47</td>
+</tr>
+</tbody>
+</table>
+<p>Note: Chinese "spider" sits next to English "spider". Meaning, not spelling, decides
+the direction. The whole J-space idea builds on this: <strong>concepts are directions</strong>.</p>
+<h2>4. The residual stream: a whiteboard per token</h2>
+<p>Each token carries its 2560 numbers through the model. This list is called the
+<strong>residual stream</strong>. Picture a <strong>whiteboard</strong> for each token: every layer reads the
+board, works something out, and <strong>adds</strong> its result to the board. Nothing is erased;
+layers only add.</p>
+<pre><code>h = embedding of the token                     (the board starts with the word itself)
+for each of the 32 layers:
+    h = h + Attention( norm(h) )               (bring in information from other tokens)
+    h = h + MLP( norm(h) )                     (think about it, recall facts)
+</code></pre>
+<p><code>norm</code> (RMSNorm) just rescales the board to a standard size before a part reads it, so
+each part sees comfortable numbers.</p>
+<p>Measured: following the token <code>" to"</code> in <em>"Fact: A spider has a number of legs equal
+to"</em>, the board starts with size 0.7 and ends with size <strong>76</strong>: it grows about 100 times,
+because 32 layers keep adding. Each layer adds about <strong>20 to 60%</strong> of what is already
+there. The lens and our edits work on this board, between the layers.</p>
+<h2>5. Inside one layer</h2>
+<p>Every layer has the same two halves. Only the first half comes in two kinds.</p>
+<h3>5a. Attention: moving information between tokens</h3>
+<p>The only place where tokens talk to each other. The token <code>" to"</code> has to know the
+sentence was about a spider's legs; attention lets it <strong>look back at earlier tokens and
+copy what it needs</strong> onto its own board.</p>
+<p>Qwen3.5 uses two kinds, in a fixed pattern of 3 + 1:</p>
+<pre><code>layer:  0  1  2  3  4  5  6  7  8 ...  28 29 30 31
+kind:   L  L  L  F  L  L  L  F  L ...   L  L  L  F      L = linear (24 layers), F = full (8 layers)
+</code></pre>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Full attention (8 layers: 3, 7, 11, ..., 31)</th>
+<th>Linear attention (24 layers)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>How it looks back</td>
+<td>compares the token with <strong>every</strong> earlier token and takes a weighted mix</td>
+<td>keeps a <strong>running memory</strong> (a small notepad per head) updated after every token</td>
+</tr>
+<tr>
+<td>Analogy</td>
+<td>rereading the whole page each time</td>
+<td>keeping notes while reading</td>
+</tr>
+<tr>
+<td>Cost for long texts</td>
+<td>grows with the text length</td>
+<td>constant per token</td>
+</tr>
+<tr>
+<td>Details</td>
+<td>16 heads asking questions, 4 shared heads answering, 256 numbers per head</td>
+<td>"Gated DeltaNet": 32 heads, each with a 128 x 128 memory that can forget</td>
+</tr>
+</tbody>
+</table>
+<p>A <strong>head</strong> is one independent "question" a token can ask, e.g. "which earlier word was
+the subject?". Many heads run side by side, each adding its findings to the board.</p>
+<h3>5b. The MLP: thinking and remembering</h3>
+<p>The second half works on <strong>each token alone</strong> (no looking around). It widens the board
+from 2560 to <strong>9216</strong> numbers, applies a switch-like function (SwiGLU) that turns parts on
+or off, and shrinks back to 2560. Research suggests much of a model's <strong>factual knowledge
+lives here</strong>: "spider + number of legs" recalls "eight".</p>
+<h3>Where the 4.2 billion parameters are (counted from our model file)</h3>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Parameters</th>
+<th>Share</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MLPs (32 layers x 70.8 M)</td>
+<td>2.27 B</td>
+<td>54%</td>
+</tr>
+<tr>
+<td>Linear attention (24 layers)</td>
+<td>1.01 B</td>
+<td>24%</td>
+</tr>
+<tr>
+<td>Embedding / word table (shared)</td>
+<td>0.64 B</td>
+<td>15%</td>
+</tr>
+<tr>
+<td>Full attention (8 layers)</td>
+<td>0.29 B</td>
+<td>7%</td>
+</tr>
+<tr>
+<td>Norms</td>
+<td>a few thousand</td>
+<td>~0%</td>
+</tr>
+</tbody>
+</table>
+<p>Compressed to about 4.5 bits per parameter, this is the 2.7 GB file on the laptop.</p>
+<h2>6. The end: from numbers to a word</h2>
+<p>After layer 31 the board is normalised once more and compared with <strong>every row of the
+word table</strong> (a dot product: how much does the board point in that word's direction?).
+That gives 248,320 scores. The highest wins (our scripts always take the top one,
+"greedy"). For the spider question it is <code>" eight"</code>.</p>
+<h2>7. Following one token through the layers (measured)</h2>
+<p>The token <code>" to"</code> at the end of <em>"Fact: A spider has a number of legs equal to"</em>.
+<strong>size</strong> = size of its board; <strong>attention</strong> and <strong>MLP</strong> = how much each half added,
+relative to the board; <strong>J-lens</strong> = what the lens reads on the board.</p>
+<table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Kind</th>
+<th>Size</th>
+<th>Attention</th>
+<th>MLP</th>
+<th>J-lens top word</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>linear</td>
+<td>2.3</td>
+<td>320%</td>
+<td>34%</td>
+<td>(punctuation)</td>
+</tr>
+<tr>
+<td>3</td>
+<td>full</td>
+<td>4.0</td>
+<td>86%</td>
+<td>42%</td>
+<td><code>" ..."</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>full</td>
+<td>7.1</td>
+<td>61%</td>
+<td>58%</td>
+<td><code>" ..."</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td>full</td>
+<td>9.1</td>
+<td>40%</td>
+<td>50%</td>
+<td><code>" ..."</code></td>
+</tr>
+<tr>
+<td>15</td>
+<td>full</td>
+<td>10.3</td>
+<td>24%</td>
+<td>32%</td>
+<td><code>"____"</code></td>
+</tr>
+<tr>
+<td>19</td>
+<td>full</td>
+<td>15.2</td>
+<td>41%</td>
+<td>40%</td>
+<td><code>"\n"</code></td>
+</tr>
+<tr>
+<td>21</td>
+<td>linear</td>
+<td>18.6</td>
+<td>22%</td>
+<td>33%</td>
+<td><code>" number"</code></td>
+</tr>
+<tr>
+<td>23</td>
+<td>full</td>
+<td>25.3</td>
+<td>30%</td>
+<td>53%</td>
+<td><code>" spiders"</code></td>
+</tr>
+<tr>
+<td>27</td>
+<td>full</td>
+<td>34.5</td>
+<td>28%</td>
+<td>38%</td>
+<td><code>" twice"</code></td>
+</tr>
+<tr>
+<td>29</td>
+<td>linear</td>
+<td>47.1</td>
+<td>20%</td>
+<td>37%</td>
+<td><code>" eight"</code></td>
+</tr>
+<tr>
+<td>31</td>
+<td>full</td>
+<td>76.4</td>
+<td>35%</td>
+<td>96%</td>
+<td>(final layer: says <code>" eight"</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>What to notice:
+- <strong>Early layers</strong> (0 to 10): the lens sees punctuation and <code>"..."</code>: the model is working
+  out grammar and "a gap to fill comes next".
+- <strong>Middle layers</strong> (11 to 20): <code>"____"</code>, a blank. The model knows <em>a number goes here</em>
+  but has not settled on it.
+- <strong>Late middle</strong> (21 to 28): the facts appear: <code>number</code>, <code>spiders</code>, <code>twice</code>. This is the
+  J-space at work.
+- <strong>Last layers</strong> (29 to 31): the answer <code>eight</code>. The board grows fastest here, and the
+  last MLP adds almost as much as the whole board (96%): it is writing the final answer.</p>
+<h2>8. Where the lens and our edits fit in</h2>
+<p><strong>Logit lens (the naive way).</strong> Take a middle board and apply the final step (section
+6) to it directly. It fails in the middle (we see noise) because middle boards are
+written in a different "language" than the last layer expects.</p>
+<p><strong>Jacobian lens.</strong> For each layer, measure how the final board would react to a small
+nudge on this layer's board, averaged over many texts. That reaction is a matrix <code>J</code>
+(2560 x 2560): a <strong>translator</strong> from layer l's language into the last layer's language.
+<code>J h</code> then reads cleanly. Fitting <code>J</code> is what the backward passes compute: one
+backward pass measures the reaction for a few output numbers at once.</p>
+<p><strong>Concept directions.</strong> Running the translator backwards gives, for each word and layer,
+the direction on the board that the lens reads as that word.</p>
+<p><strong>Swap and steer</strong> simply <strong>edit the board between two layers</strong>: measure how much of
+"spider" and "ant" is on it and trade them (swap), or add some "ocean" (steer). The
+following layers read the edited board as if it had always been like that.</p>
+<h2>9. How Qwen 4 differs (for later)</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Qwen3.5-4B</th>
+<th>Qwen4-35B-A3B</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Layers</td>
+<td>32</td>
+<td>40</td>
+</tr>
+<tr>
+<td>Board size</td>
+<td>2560</td>
+<td>2048, but <strong>4 boards side by side</strong> ("hyper-connections"), mixed at the end</td>
+</tr>
+<tr>
+<td>MLP</td>
+<td>one per layer</td>
+<td><strong>256 small MLPs ("experts") per layer, a router picks 8 per token</strong> (so only 3 B of 35 B parameters work per token)</td>
+</tr>
+<tr>
+<td>Extra</td>
+<td></td>
+<td>huge n-gram tables (20 B parameters) looked up from the last few tokens</td>
+</tr>
+</tbody>
+</table>
+<h2>Glossary</h2>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>token</td>
+<td>a piece of text from the model's fixed list of 248,320</td>
+</tr>
+<tr>
+<td>embedding</td>
+<td>the 2560 numbers a token starts with (its row of the word table)</td>
+</tr>
+<tr>
+<td>residual stream / board</td>
+<td>the 2560 numbers a token carries through the layers</td>
+</tr>
+<tr>
+<td>layer</td>
+<td>one step: attention (look at other tokens) + MLP (think about this token)</td>
+</tr>
+<tr>
+<td>head</td>
+<td>one independent "question" inside attention</td>
+</tr>
+<tr>
+<td>norm (RMSNorm)</td>
+<td>rescale the numbers to a standard size</td>
+</tr>
+<tr>
+<td>logits / scores</td>
+<td>the 248,320 numbers at the end, one per possible next token</td>
+</tr>
+<tr>
+<td>parameter</td>
+<td>one learned number in the model (4.2 billion here)</td>
+</tr>
+<tr>
+<td>J (Jacobian)</td>
+<td>how the final board reacts to a nudge on a middle board; the lens</td>
+</tr>
+</tbody>
+</table></body></html>
