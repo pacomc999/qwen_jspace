@@ -8,6 +8,7 @@ position, next to the plain logit lens for comparison.
 """
 
 import argparse
+import sys
 
 import common
 
@@ -30,6 +31,9 @@ def main():
     parser.add_argument("--dtype", default="float32")
     parser.add_argument("--every", type=int, default=1, help="print every Nth layer")
     args = parser.parse_args()
+
+    # Windows can default to an encoding that cannot print every token (Chinese, Arabic...)
+    sys.stdout.reconfigure(encoding="utf-8")
 
     # --- Load model and lens ---
     common.set_threads()

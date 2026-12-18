@@ -107,7 +107,8 @@ What is different inside:
   own word scores (cosine 0.99995).
 - Default edit layers are the middle third, 13 to 25 (steer: 16).
 
-Downloads (35 GB model, 2.4 GB lens pack):
+Downloads (35 GB model, 2.4 GB lens pack). Get the lens file itself first, see "Download the Qwen 4
+lens" in the main [README](../README.md):
 
 | Folder | What | How to get it |
 |---|---|---|

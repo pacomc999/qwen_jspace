@@ -9,13 +9,65 @@ The full plan, the theory, the status and the results so far are in
 lenses for mixture-of-experts and multi-stream models, the J++ lens), and what it means for
 us: [docs/related_work.md](docs/related_work.md).
 
+## Download the Qwen 4 lens
+
+A lens is one matrix per layer. Ours is for
+[Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and covers all 40 layers, fitted on
+100 WikiText prompts of 64 tokens. One file, 1.34 GB:
+
+**[qwen4-35b-a3b_jacobian_lens.pt](https://github.com/pacomc999/qwen_jspace/releases/download/qwen4-lens-v1/qwen4-35b-a3b_jacobian_lens.pt)**
+(sha256 `c67bfadd178522c963730f6d428e54e7bbf104f6c88df5b66bf3f6c2a271a1d7`)
+
+Or from the command line, saved where the commands below expect it:
+
+```bash
+git clone https://github.com/pacomc999/qwen_jspace
+cd qwen_jspace
+mkdir -p results/qwen4_lens
+curl -L -o results/qwen4_lens/lens.pt https://github.com/pacomc999/qwen_jspace/releases/download/qwen4-lens-v1/qwen4-35b-a3b_jacobian_lens.pt
+```
+
+It is a normal `jlens` file (do the Quick start below first):
+
+```python
+import jlens
+lens = jlens.JacobianLens.load("results/qwen4_lens/lens.pt")
+lens.source_layers        # 0 to 39
+lens.jacobians[20].shape  # (2048, 8192)
+```
+
+**What the shape means.** Qwen 4 carries 4 parallel streams of 2048 numbers between layers, so
+each matrix is 2048 x 8192, not square. For the output `h` of layer `l` (the 4 streams one after
+the other, 8192 numbers), `J_l @ h` is an estimate of what comes out of the model's final mixer.
+Multiply that by the output word matrix (`lm_head`) for word scores. No extra norm is needed.
+
+**Ways to use it:**
+
+| You have | Use | What you can do |
+|---|---|---|
+| a Windows PC, about 16 GB of RAM, 40 GB of free disk | the 4-bit model in llama.cpp, see [laptop/README.md](laptop/README.md) | read and steer |
+| about 128 GB of RAM, Python 3.11 | the full model in PyTorch, command below | read |
+
+```bash
+# full model: needs the development version of transformers
+pip install git+https://github.com/huggingface/transformers
+python src/read_workspace.py qwen4-35b-a3b "Fact: A spider has a number of legs equal to" \
+    --lens results/qwen4_lens/lens.pt --dtype bfloat16 --every 4
+```
+
+**How good is it?** On text it never saw, in the middle layers (13 to 25), its top word is the
+model's next word 8.4% of the time, against 2.1% for the plain logit lens. In the last layers the
+logit lens is better. It beats a control lens fitted on scrambled text on 5 of 6 test sets, and
+loses clearly on the sixth (typos). Swapping concepts does not work yet on Qwen 4. Details:
+[docs/report.md](docs/report.md), section 6.
+
 ## Quick start (laptop)
 
 ```bash
 python -m venv .venv
 .venv/Scripts/python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
 git clone --depth 1 https://github.com/anthropics/jacobian-lens
-.venv/Scripts/python -m pip install -e ./jacobian-lens datasets
+.venv/Scripts/python -m pip install -e ./jacobian-lens datasets gguf
 
 # Read the J-space of a small Qwen with its published lens
 .venv/Scripts/python src/read_workspace.py qwen3.5-0.8b "Fact: The number of legs that a spider has is"
