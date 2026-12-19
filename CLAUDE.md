@@ -15,13 +15,15 @@ add new finds there, with what they mean for us.
   `run_evals.py`: Anthropic's 6 evaluation sets plus the tests of jlens-replication (probing,
   truncation, ablation). `fit_lens.py --shuffle-tokens` fits the scrambled-text
   control lens (32 prompts, compare with the real n32 snapshot).
+  `swap_eval.py` (two-step questions) and `report_tests.py` ("think of a sport", injected thoughts)
+  test swaps on the laptop, `--model 4b` or `qwen4`; they save every trial and continue when rerun.
 - `laptop/` llama.cpp build, Qwen3.5-4B and Qwen 4 (`--model qwen4`, 35 GB) GGUFs and their lens packs for `src/play.py` (read/steer/swap);
   not committed, how to refetch is in `laptop/README.md`. PyTorch and llama.cpp clash in one
   process (OpenMP), so play code is numpy-only and reads lens packs from `export_lens_pack.py`.
 - `data/` the 1000-prompt WikiText corpus (built by `src/make_corpus.py`).
 - `tests/` `test_rect_fit.py` (laptop): our fit equals Anthropic's; `test_qwen4_tiny.py` (Python 3.11): Qwen 4 adapter on a tiny random model. `test_gguf_session.py` (laptop, add `qwen4` for Qwen 4): the llama.cpp play chain. `test_fit_memory_fix.py` (laptop): the fit adds rows straight into the running sums; checks bit-identical results vs the pre-fix code in `tests/reference/rect_fit_before_memfix.py`, resume across versions, crash mid-prompt, file-cache failures. `test_eval_lens.py`: modes tiny, real (laptop) and qwen4; checks eval_lens
   against Anthropic's `JacobianLens.apply`. `test_run_evals.py` (same modes): run_evals against `apply` and
-  the replication's ranking code. `test_shuffle_tokens.py` (laptop): scrambling only reorders, resumes identically.
+  the replication's ranking code. `test_shuffle_tokens.py` (laptop): scrambling only reorders, resumes identically. `test_swap.py` (laptop, no model): a swap over many layers does not undo itself.
 - `jacobian-lens/` Anthropic's reference code, cloned, not committed. `results/` local outputs, not committed.
 
 ## How we work

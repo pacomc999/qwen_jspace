@@ -17,6 +17,7 @@ The maths (see docs/report.md, section 2.5):
                                                     reads as "about to say word t"
     steer           h <- h + strength * |h| * v_t / |v_t|
     swap            c = V^+ h,  h <- h + scale * V (swapped(c) - c),  V = [v_from, v_to]
+                    (c from the unedited run, so layers cannot undo each other: swap_edits)
 """
 
 import argparse
@@ -187,24 +188,42 @@ def cmd_steer(session, lens, args):
     print_answers(before, after, f"steered {args.word!r}")
 
 
-def cmd_swap(session, lens, args):
-    """Trade the amounts of two words in the workspace (spider <-> ant)."""
-    src, dst = single_token(session, args.src), single_token(session, args.dst)
+def swap_edits(lens, src, dst, layers, clean, scale=1.0):
+    """The edits for a swap at several layers: {layer: edit function} for session.run.
 
+    Swapping the CURRENT amounts at every layer would undo itself: layer 11 would swap
+    back what layer 10 just swapped. So each layer gets fixed target amounts instead:
+      prompt words  the amounts of the normal, unedited run (clean = its residuals), exchanged
+      new words     there is no normal run to look at, so exchange only while there is still
+                    more of src than of dst (true before a swap, false after it)
+    """
     def make_edit(layer):
         V = np.stack([lens.concept(layer, src), lens.concept(layer, dst)], axis=1)   # [d, 2]
         V_pinv = np.linalg.pinv(V)                                                   # [2, d]
+        normal = clean[layer] @ V_pinv.T         # [prompt words, 2]: how much of each word
+        prompt_goal = normal + scale * (normal[:, ::-1] - normal)
 
         def edit(h, positions):
-            c = h @ V_pinv.T                 # [rows, 2]: how much of each word
-            swapped = c[:, ::-1]
-            return h + args.scale * (swapped - c) @ V.T
+            c = h @ V_pinv.T
+            positions = np.asarray(positions)
+            goal = np.where(c[:, :1] > c[:, 1:], c + scale * (c[:, ::-1] - c), c)
+            # the last layer keeps only the final prompt word, so count rows from the end
+            in_prompt = positions < n_prompt
+            goal[in_prompt] = prompt_goal[positions[in_prompt] - n_prompt]
+            return h + (goal - c) @ V.T
         return edit
 
+    n_prompt = max(len(h) for h in clean.values())
+    return {layer: make_edit(layer) for layer in layers}
+
+
+def cmd_swap(session, lens, args):
+    """Trade the amounts of two words in the workspace (spider <-> ant)."""
+    src, dst = single_token(session, args.src), single_token(session, args.dst)
     layers = parse_layers(args.layers, lens)
     before = session.run(args.prompt, args.new)
-    after = session.run(args.prompt, args.new, edits={l: make_edit(l) for l in layers},
-                        edit_new_tokens=not args.prompt_only)
+    edits = swap_edits(lens, src, dst, layers, before.residuals, args.scale)
+    after = session.run(args.prompt, args.new, edits=edits, edit_new_tokens=not args.prompt_only)
     print_answers(before, after, f"{args.src.strip()} -> {args.dst.strip()}")
 
 

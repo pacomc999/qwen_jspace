@@ -58,8 +58,9 @@ python src/read_workspace.py qwen4-35b-a3b "Fact: A spider has a number of legs 
 **How good is it?** On text it never saw, in the middle layers (13 to 25), its top word is the
 model's next word 8.4% of the time, against 2.1% for the plain logit lens. In the last layers the
 logit lens is better. It beats a control lens fitted on scrambled text on 5 of 6 test sets, and
-loses clearly on the sixth (typos). Swapping concepts does not work yet on Qwen 4. Details:
-[docs/report.md](docs/report.md), section 6.
+loses clearly on the sixth (typos). Swapping concepts works part of the time on Qwen 4, and only at
+double strength: 4 of 15 two-step questions, and 14 of 18 "think of a sport" style swaps. The small
+Qwen3.5-4B does better. Details: [docs/report.md](docs/report.md), section 6.
 
 ## Quick start (laptop)
 
@@ -105,6 +106,9 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `src/gguf_session.py` | run a GGUF model, catch every layer, edit layers mid-run |
 | `src/export_lens_pack.py` | save a lens + readout as numpy (PyTorch and llama.cpp cannot share a process) |
 | `src/play.py` | read / steer / swap on the laptop |
+| `src/swap_eval.py` | Anthropic's two-step questions: does swapping the hidden word change the answer? |
+| `src/report_tests.py` | can the model report its J-space? "Think of a sport" and injected thoughts |
+| `tests/test_swap.py` | the swap and the planted thought, on made-up numbers (no model needed) |
 | `tests/test_gguf_session.py` | llama.cpp layers equal PyTorch's (laptop) |
 | `tests/test_rect_fit.py` | our fit equals Anthropic's on a normal model (laptop) |
 | `tests/test_qwen4_tiny.py` | Qwen 4 adapter on a tiny random Qwen 4 (needs Python 3.11) |

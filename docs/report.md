@@ -18,7 +18,7 @@ Qwen 4 has an unusual inside: it carries **four parallel residual streams**
 rectangular Jacobian (section 4). Other people's work, and what it means for us, is in
 `docs/related_work.md`.
 
-Status on 14 December 2026:
+Status on 19 December 2026:
 
 | Status | Item |
 |---|---|
@@ -30,8 +30,10 @@ Status on 14 December 2026:
 | done | the lens has settled; more prompts would not change the readouts (section 6.2) |
 | done | it reads the model's next word in the middle layers 4 times better than the logit lens (section 6.3) |
 | done | scrambled-text control: the real lens beats it on 5 of 6 of Anthropic's evaluation sets, where the replication's lenses lost on all 6 (section 6.4) |
-| done | **Qwen 4 on the laptop**: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens; swapping does not work yet (`laptop/README.md`) |
-| next | swap at the concept tokens only; why the scrambled lens wins on typo; what the four streams hold |
+| done | **Qwen 4 on the laptop**: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens (`laptop/README.md`) |
+| done | swaps on Qwen 4 work part of the time, at double strength only (section 6.5) |
+| done | can it report its J-space? "Think of a sport" yes, injected thoughts no (section 6.6) |
+| next | swap only in the earlier workspace layers; weaker injected thoughts; why the scrambled lens wins on typo; what the four streams hold |
 
 ---
 
@@ -323,8 +325,8 @@ ranges (`--start`) could be merged with `JacobianLens.merge`.
 |---|---|---|
 | Read the workspace on many prompts | laptop | published Qwen 3.5 lenses (now) |
 | Does it think in English? Spanish and German prompts | laptop | same |
-| Swap spider → ant, France → China | laptop | a swap script (to write) |
-| Inject a concept and ask the model what it is thinking about | laptop | a steering script |
+| Swap spider → ant, France → China | laptop | done, section 6.5 |
+| Inject a concept and ask the model what it is thinking about | laptop | done, section 6.6 |
 | Qwen 4: the same, plus *what do the four streams hold?* | cluster | our Qwen 4 lens |
 | Refusal in the J-space, J-space abliteration | cluster | lens + refusal prompts |
 
@@ -487,6 +489,69 @@ model's log-probability of the right answer drops. A direction the model really 
 sets, but not cleanly: typo, spider and the multihop ablation favour the scrambled lens. Caveats:
 one scrambled lens with one shuffle; his models and prompt counts differ from ours (he used 25
 prompts); 32 to 107 items per set.
+
+### 6.5 Swapping the hidden word in two-step questions (`swap_eval.py`)
+
+"The capital of the country where Lyon is located is": the model must think "France", which is never
+written. We swap France for Italy inside the model and check whether it now says Rome. First 30 of
+Anthropic's 90 questions, counting only those the model answers correctly without a swap.
+
+Our first swap code was wrong: it traded the current amounts at every layer, so each layer undid the
+one before. Now every layer aims for the traded amounts of a normal run.
+
+New answer given (normal strength / double strength):
+
+| Layers | Qwen3.5-4B, 22 counted | Qwen 4, 15 counted |
+|---|---|---|
+| middle (4B: 10 to 20, Qwen 4: 13 to 25) | 10 / **13** | 0 / 3 |
+| late (16 to 26, 22 to 34) | **13** / 10 | 0 / 4 |
+| wide (4 to 26, 6 to 34) | **13** / 10 | 0 / **5** |
+| the paper's workspace range (12 to 29, 15 to 36) | **13** / 10 | 0 / 4 |
+| control: unrelated word, wide and paper range | 0 to 3 | 0 |
+
+- The 4B model reaches 59%, in line with the 54 to 70% reported elsewhere (section 2.5).
+- Qwen 4 never changes its answer at normal strength. At double strength it reaches 5 of 15.
+- With the paper's range at double strength, 5 of Qwen 4's failures named the new word itself (for example
+  Canada or Newton). Our guess: its directions partly mean "say this word".
+- Difference from Anthropic's test: they used linear probes here, we used the lens directions.
+
+### 6.6 Can the model report its J-space? (`report_tests.py`)
+
+Two of Anthropic's tests, edited over the paper's workspace range. "Report" means that the model can
+say what is there; it says nothing about experience.
+
+**Think of a sport.** "Think of a sport. Answer in one word." Just before the answer, we swap the
+word it chose for another one that was not in its top 10.
+
+| New word is the top answer | Qwen3.5-4B, 76 swaps | Qwen 4, 18 swaps |
+|---|---|---|
+| before | 0% | 0% |
+| normal strength | 80% | 33% |
+| double strength | **88%** | **78%** |
+| control: a word of another kind, double strength | 0% | 0% |
+
+The lens shows the chosen word in its top 3 before it is said, in all 14 categories on the 4B and all
+12 counted on Qwen 4 (two did not fit the test: their words are not single tokens).
+
+**Injected thoughts.** We tell the model that a thought may have been planted, add one word's direction
+while it reads the question, and start its reply with "Yes, I detect an injected thought. The thought
+is about". Rank of the planted word at that spot:
+
+| | Qwen3.5-4B, 25 words | Qwen 4, 10 words |
+|---|---|---|
+| top answer | 0 | 0 |
+| reached the top 5 | 0 | 3 |
+| median rank, nothing planted | 3633 | 1808 |
+| median rank, best single strength | 508 | 82 |
+
+- Neither model reports the word. Qwen 4 nearly always says "apple", planted or not.
+- It is a general push, not a report: on Qwen 4 the word rises about 50 times at the naming spot, but
+  about 300 times at the start of the reply, where it does not belong (medians).
+- Planting the form with a leading space gives the same picture. When we do not start the reply, both
+  models say that they detect nothing or cannot detect such things.
+
+Limits: small samples, one layer range, and on Qwen 4 the weakest push usually worked best, so even
+weaker ones are worth trying. Anthropic saw reports on much larger models.
 
 ---
 

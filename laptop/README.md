@@ -45,7 +45,8 @@ if not). Useful options: `--layers 10-20` (where to edit), `--strength 0.3` (ste
    writes it back, and the model simply carries on:
    - **steer** adds some "ocean" direction: the model drifts to the ocean.
    - **swap** measures how much "spider" and how much "ant" `h` holds and trades the
-     two amounts, leaving the rest alone: the model now reasons about an ant.
+     two amounts, leaving the rest alone: the model now reasons about an ant. The amounts come
+     from a normal run first, so that each layer does not swap back what the one before swapped.
    Then it writes its answer with the edit in place.
 
 The edit changes only the numbers flowing through the model, never the model file.
@@ -76,13 +77,14 @@ and the play program uses only llama.cpp and numpy.
 Changing the llama.cpp build: `src/llama_ffi.py` copies the struct layouts of b13146 by
 hand. Compare them with the new headers first, then rerun the test.
 
-## Results (2026-12-10)
+## Results (swaps rechecked 2026-12-19)
 
 Qwen3.5-4B, Q4_K_M, swaps at layers 10-20:
 - spider -> ant: "eight legs" -> "6 legs" (Anthropic's own example). At layers 18-26 it fails.
-- France -> China: language French -> Mandarin, currency Euro -> Yuan.
-- Controls, spider -> X (layers 10-20 and 6-14): dog 4, horse 4 (meaning carried); table 6
-  (no meaning); bird 8, snake 8 (no effect). Roughly Anthropic's 50-70% success rate.
+- France -> China: capital Paris -> Beijing, language French -> Chinese, currency Euro -> Yuan.
+- Other words, spider -> X (layers 10-20 and 12-29): dog 4, horse 4, bird 2 (meaning carried);
+  table 6 (no meaning); snake 8 (no effect).
+- Anthropic's two-step questions: 13 of 22 at best (59%). Details in `docs/report.md`, section 6.5.
 - steer " ocean", layer 12, strength 0.2 to 0.4: "My morning begins with the gentle hum of
   the ocean...". Strength 1 or more makes the model obsessed.
 - Whole run (load, read, readout of all layers) about 11 s; RAM use about 5 GB.
@@ -125,11 +127,10 @@ First results:
   shows " Paris" from layer 28: it thinks of Paris while writing around it.
 - **steer** works: " ocean" at layer 16, strength 0.2 gives "Every morning, I wake up to the gentle
   sound of waves crashing against the shore"; 0.4 is obsessed ("I love the sound of the ocean").
-- **swap does not work yet.** spider to ant at layers 13 to 25: scale 1 changes nothing (also for the
-  controls dog, bird, table); scale 2 or more makes the model just say "ant ant ant". In the
-  middle layers the lens finds little "spider" at the spider token (rank 20,000 to 50,000 until
-  layer 24; top 25 only from layer 33), so there is little to trade. Next idea: edit only at the
-  spider tokens, not the last token, where the edit pushes the output word directly.
+- **swap** works part of the time, with `--scale 2 --layers 15-36` (the defaults are weaker).
+  France to China turns Paris into Beijing, but spider to ant still answers "eight legs" at every
+  setting we tried. On Anthropic's two-step questions it works for 4 of 15; on "think of a sport"
+  style questions for 14 of 18. Details in `docs/report.md`, sections 6.5 and 6.6.
 
 Earlier, on Qwen3.5-0.8B (since removed): llama.cpp's layers equal PyTorch's (cosine 0.997
 or more on all 24 layers), and Q4 compression did not hurt the swaps.
