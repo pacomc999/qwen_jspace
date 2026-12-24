@@ -1,6 +1,6 @@
 """One vector, many functions: does the same swap (France -> China) work in every kind of question?
 
-    .venv/Scripts/python src/many_functions.py --model qwen4 [--prefix]
+    .venv/Scripts/python src/many_functions.py --model qwen4
 
 The paper: swapping France for China changes the capital, the language, the continent and the
 currency, always with the same two vectors (53% of the swaps work at double strength). So the
@@ -10,12 +10,13 @@ Questions: flexible-generalization.json, 4 categories x 4 functions x 4 argument
 runs, then every swap between two arguments that are both answered right (at most 192).
 Edit: exchange the two words' amounts, layers 15 to 36, at every word of the question, at
 double strength. The first word of a prompt is never edited, new words neither. Two functions START
-with the argument ("France is a country on the continent of"), so without --prefix the word itself
-stays untouched there. --prefix puts a neutral text in front, and every word of the question is edited.
+with the argument ("France is a country on the continent of", "three squared equals"). Only those two
+get a neutral text in front, so that the word itself can be edited there too.
 Control: the real edit's recorded change with its numbers shuffled, once per function and argument.
 Answer removed: the real edit's recorded change without its part along the lens directions of the old
 and the new answer. A swap of France for China may push "French" towards "Chinese" directly, because
-the words are related. What still works here went through the swapped word. Reported beside the rule.
+the words are related. What still works here is not explained by the
+directions of the answers' first tokens. Reported beside the rule.
 
 Score: the written text begins with the new argument's answer. Number words and digits are equal, and
 in "square" 25 counts for the file's "twenty" (twenty-five). Pairs with equal answers are skipped.
@@ -26,7 +27,10 @@ RULE, fixed before any run (private_notes/session_log.md, test 5):
             shuffled twin gives the new answer in 5% or less
   PARTLY    only the countries work (more than 20% there and in no other category)
   FAIL      under 15% of the swaps work
-  Added by the Builder: anything else is IN BETWEEN.
+  Anything else is IN BETWEEN. The rule is also shown for the 14 functions without the neutral text.
+  Wording: "many functions use the swapped word" only if at least half of the successes survive when
+  the answer part is removed. Otherwise "mostly a direct push on the answer", or "cannot be judged" if
+  that made the change more than 25% shorter.
 Loading = how strongly the argument's own vector stands in h (cosine at the best word, mean over the
 layers). A link with success over the 16 arguments is claimed only above a rank correlation of 0.5,
 and even then the category could explain it.
@@ -47,7 +51,7 @@ import numpy as np
 
 import play
 from experiment_tools import (add_prefix, answer_starts, change_sizes, only_from, plain, recorded, replay,
-                              run_to_answer, shuffled_replay, without_words)
+                              run_to_answer, shuffled_replay, survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, one_token
 
@@ -71,6 +75,14 @@ def begins_with(text, answer):
     return same(first) == same(answer)
 
 
+def starts_of(session, answer):
+    """First tokens of every spelling of an answer, the digits of the bigger numbers included."""
+    starts = set(answer_starts(session, answer))
+    if answer in SAME_NUMBER:
+        starts |= set(answer_starts(session, SAME_NUMBER[answer]))
+    return sorted(starts)
+
+
 def result(run, answers, old, new, starts):
     """starts: the first tokens of the new answer."""
     better = run.first_logits > run.first_logits[starts].max()
@@ -90,12 +102,17 @@ def loading(lens, residuals, token, layers, first):
 
 # ---- One function ----
 
-def normal_runs(session, function, number, layers, use_prefix):
+def needs_prefix(function):
+    """The first word of a prompt is never edited, so a question may not start with the argument."""
+    return function["template"].startswith("{arg}")
+
+
+def normal_runs(session, function, number, layers):
     """{argument: (prompt, first word to edit, run)}."""
     runs = {}
     for arg in function["args"]:
         prompt, first = function["template"].replace("{arg}", arg), 0
-        if use_prefix:
+        if needs_prefix(function):
             prompt, first = add_prefix(session, prompt, number)
         prompt, run = run_to_answer(session, prompt, NEW_WORDS)
         run.residuals = {l: run.residuals[l] for l in layers}      # the other layers only cost memory
@@ -106,7 +123,7 @@ def normal_runs(session, function, number, layers, use_prefix):
 def try_pair(session, lens, function, old, new, normal, token_of, with_twin, trials):
     """One swap, the same without its answer part, and a shuffled twin if wanted. Skips what is saved."""
     name, (prompt, first, clean) = function["name"], normal
-    old_starts, starts = (answer_starts(session, function["answers"][arg]) for arg in (old, new))
+    old_starts, starts = (starts_of(session, function["answers"][arg]) for arg in (old, new))
     wanted = ["swap", "answer removed"] + (["shuffled"] if with_twin else [])
     make_id = lambda kind: f"{name}/{old} to {new}/{kind}"
     if all(make_id(kind) in trials.done for kind in wanted):
@@ -128,12 +145,12 @@ def try_pair(session, lens, function, old, new, normal, token_of, with_twin, tri
                         **result(run, function["answers"], old, new, starts)})
 
 
-def try_function(session, lens, function, number, layers, use_prefix, trials):
+def try_function(session, lens, function, number, layers, trials):
     name, answers, args = function["name"], function["answers"], function["args"]
     token_of = {arg: one_token(session, " " + arg) for arg in args}
 
     # --- The normal runs decide which swaps can be tried ---
-    runs, right = normal_runs(session, function, number, layers, use_prefix), []
+    runs, right = normal_runs(session, function, number, layers), []
     for arg, (prompt, first, run) in runs.items():
         ok = begins_with(run.text, answers[arg]) and token_of[arg] is not None
         right += [arg] if ok else []
@@ -155,15 +172,15 @@ def try_function(session, lens, function, number, layers, use_prefix, trials):
 
 def run_all(session, lens, args, trials):
     layers = [l for l in lens.layers if BAND[0] <= l <= BAND[1]]
-    trials.check_settings({"model": args.model, "layers": layers, "scale": SCALE, "prefix": args.prefix,
+    trials.check_settings({"model": args.model, "layers": layers, "scale": SCALE,
+                           "neutral text for": [f["name"] for f in load_functions() if needs_prefix(f)],
                            "n_ctx": args.n_ctx, "repack": False})
     lens.concept = lru_cache(maxsize=500)(lens.concept)     # the same few vectors, many times
     for number, function in enumerate(load_functions()[:args.limit]):
         if f"{function['name']}/(done)" in trials.done:
             continue
         start = time.time()
-        # the two neutral texts take turns inside every category
-        try_function(session, lens, function, number // 4, layers, args.prefix, trials)
+        try_function(session, lens, function, number, layers, trials)
         rows = [r for r in trials.rows if r.get("function") == function["name"]]
         works = [r["gives new answer"] for r in rows if r["kind"] == "swap"]
         print(f"{function['category']:<10}{function['name']:<13} right without an edit: "
@@ -226,6 +243,9 @@ def summary(rows):
     shorter = [1 - size(r) / whole[r["function"], r["from"], r["to"]] for r in pick("answer removed")]
     if shorter:
         print(f"\nanswer removed: the change became {np.median(shorter):.0%} shorter")
+    works_without = {(r["function"], r["from"], r["to"]) for r in pick("answer removed") if r["gives new answer"]}
+    successes = [(r["function"], r["from"], r["to"]) for r in pick("swap") if r["gives new answer"]]
+    survived = sum(key in works_without for key in successes)
 
     # --- Loading: does a word that stands out more swap better? ---
     points = []
@@ -239,26 +259,33 @@ def summary(rows):
         print(f"\nloading against success over {len(points)} arguments: rank correlation {link:+.2f}"
               + (" (the category could explain it)" if link > 0.5 else " (not above 0.5, so no claim)"))
 
-    control = [r["gives new answer"] for r in pick("shuffled")]
-    if control:
-        works = {c: np.array([r["gives new answer"] for r in pick("swap", category=c)], bool) for c in categories}
-        full = len(pick("done")) == len(functions)
-        print(f"RULE: {apply_rule(works, control)}" + ("" if full else "  (not final: functions are missing)"))
+    def verdict(names):
+        chosen = lambda kind: [r for r in pick(kind) if r["function"] in names]
+        works = {c: np.array([r["gives new answer"] for r in chosen("swap") if r["category"] == c], bool)
+                 for c in categories}
+        control = [r["gives new answer"] for r in chosen("shuffled")]
+        return apply_rule(works, control) if control else "-"
+
+    missing = "" if len(pick("done")) == len(functions) else "  (not final: functions are missing)"
+    plain_ones = [f["name"] for f in functions if not needs_prefix(f)]
+    print(f"RULE: {verdict([f['name'] for f in functions])}" + missing)
+    print(f"  over the {len(plain_ones)} functions without a neutral text: {verdict(plain_ones)}")
+    if shorter:
+        print("  wording: " + survival_wording(survived, len(successes), np.median(shorter),
+                                               "many functions use the swapped word"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=play.MODELS, default="qwen4")
-    parser.add_argument("--prefix", action="store_true", help="a neutral text in front of every question")
     parser.add_argument("--limit", type=int, help="only the first N of 16 functions (a quick try)")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     parser.add_argument("--tag", default="", help="extra name for the results file")
     parser.add_argument("--summary", action="store_true", help="only print the totals so far")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    trials = Trials(f"many_functions_{args.model}" + ("_prefix" if args.prefix else "")
-                    + (f"_{args.tag}" if args.tag else ""))
+    trials = Trials(f"many_functions_{args.model}" + (f"_{args.tag}" if args.tag else ""))
     if not args.summary:
         preset = play.MODELS[args.model]
         session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)

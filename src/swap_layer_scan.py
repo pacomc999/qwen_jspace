@@ -34,8 +34,9 @@ half, paired sign-flip tests:
   LOCATED      it beats the rival (real minus shuffled), p < 0.05. Only then "these layers rather
                than those"
   FITS BETTER  it beats the band (real minus shuffled), p < 0.05: 8 layers here do more than 22
-  REASONS ON   "answer removed" beats a shuffled twin in the score, p < 0.01. Only then "the model
+  REASONS ON   "answer removed" beats its own shuffled twin in the score, p < 0.01. Only then "the model
                goes on from the swapped word", and not "the edit pushed the answer itself"
+               A failure "cannot be judged" if the change became more than 25% shorter (median)
   Fewer than 15 usable questions: CANNOT BE JUDGED.
   "Like the paper" only if the new answer becomes the top word in 40% or more.
 --prefix only if the prefix test says WRITE MATTERS in favour of the prefix.
@@ -53,8 +54,8 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (add_prefix, answer_starts, change_sizes, only_from, plain, recorded, replay,
-                              run_to_answer, shuffled_replay, sign_flip_p, without_words)
+from experiment_tools import (MOST_REMOVED, add_prefix, answer_starts, change_sizes, only_from, plain,
+                              recorded, replay, run_to_answer, shuffled_replay, sign_flip_p, without_words)
 from gguf_session import GGUFSession
 from list_capacity import word_pools
 from prefix_test import check_prefixes, load_questions, measured
@@ -152,6 +153,12 @@ def share_removed(rows, name):
     return float(np.median([1 - size(r, "answer removed") / size(r, "real") for r in rows]))
 
 
+def share_left(rows, name):
+    """How much of the swap's effect is left without the answer part, twins taken off."""
+    whole = gain(rows, name).mean()
+    return gain(rows, name, "answer removed", "answer removed, shuffled").mean() / whole if whole > 0 else float("nan")
+
+
 def apply_rule(rows, winner, rival):
     """{verdict: [(what is compared, mean, p, passed), ...]}."""
     def test(what, differences, limit):
@@ -236,7 +243,8 @@ def summary(rows):
     winner, rival = choice["winner"], choice["rival"]
     table(f"CONFIRM: winner {winner}, rival {rival}, band {BAND}", second, {winner: FULL, rival: BASIC, BAND: FULL})
     for name in (winner, BAND):
-        print(f"answer part removed in {name}: the change became {share_removed(second, name):.0%} shorter")
+        print(f"answer part removed in {name}: the change became {share_removed(second, name):.0%} shorter, "
+              f"{share_left(second, name):.0%} of the effect is left")
     missing = "" if sum(r.get("half") == "confirm" for r in rows) == 45 else "  (not final: questions are missing)"
     if len(second) < FEWEST:
         print(f"RULE: CANNOT BE JUDGED, only {len(second)} usable questions" + missing)
@@ -257,6 +265,7 @@ def summary(rows):
                                else "8 layers here do more than Claude's 22")) if passed["FITS BETTER"]
            else "not shown to be better than Claude's range",
            "REASONS ON: works without the answer part" if passed["REASONS ON"]
+           else "whether it reasons on cannot be judged" if share_removed(second, winner) > MOST_REMOVED
            else "may only push the answer itself"]
     top = np.mean([r["ranges"][winner]["real"]["new on top"] for r in second])
     print("RULE: " + "; ".join(say) + f". New answer on top in {top:.0%}: "

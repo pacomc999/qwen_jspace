@@ -19,7 +19,7 @@ Double strength decides, single strength is reported.
 Control: the real edit's recorded change, replayed with its numbers shuffled.
 Answer removed (author and hello): the real edit's recorded change without its part along the lens
 directions of all listed authors, or greetings, of both languages. What still follows the swap here
-was not pushed there directly. Reported beside the rule. ("name" has no such version: its answer IS
+is not explained by those directions. Reported beside the rule. ("name" has no such version: its answer IS
 the swapped word.)
 Score: does the written text fit the old language, the new one, or neither? A continuation (12 new
 tokens) is judged by the fixed lists of small words in SMALL_WORDS.
@@ -29,9 +29,13 @@ an edit count. PASS needs all of:
   - author and hello: 50% or more follow the swap, in each of the two
   - continue and oddity: 7 of 8 or more stay as they were, in each of the two
   - the shuffled twin changes 10% of the answers or less, over all five tasks
-Added by the Builder: fewer than 4 passages counted in one of these four tasks: CANNOT BE JUDGED.
-KL is how far the edit moved the next-word probabilities. If that is no more than for the shuffled
-twin in "continue", the edit may not have reached the task at all, and the summary says so.
+CANNOT BE JUDGED if fewer than 4 passages count in one of these four tasks, or if in "continue" the
+edit moved the next word no more than its shuffled twin (median KL): then it may not have reached the
+task at all, and staying in the old language says nothing.
+Wording: "the model works from the swapped language" only if at least half of the successes in author
+and hello survive without the answer part. Otherwise "mostly a direct push on the answer", or "cannot
+be judged" if that made the change more than 25% shorter.
+KL is how far the edit moved the next-word probabilities.
 
 Every passage and task is saved at once in results/report_tests/; run again to continue, --summary to
 only print the totals.
@@ -50,7 +54,7 @@ import numpy as np
 
 import play
 from experiment_tools import (answer_starts, change_sizes, only_from, recorded, replay, shuffled_replay,
-                              without_words)
+                              survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, chat, one_token
 
@@ -232,9 +236,10 @@ def run_all(session, lens, args, trials):
 
 # ---- Totals and the rule ----
 
-def apply_rule(fits):
-    """fits: {task: {run: ["old", "new" or "neither", ...]}}, only answers right without an edit."""
-    if any(len(fits[t]["real"]) < 4 for t in FOLLOW + STAY):
+def apply_rule(fits, kl_real, kl_twin):
+    """fits: {task: {run: ["old", "new" or "neither", ...]}}, only answers right without an edit.
+    kl_real, kl_twin: median KL of the real edit and of its shuffled twin in "continue"."""
+    if kl_real <= kl_twin or any(len(fits[t]["real"]) < 4 for t in FOLLOW + STAY):
         return "CANNOT BE JUDGED", {}
     share = lambda answers, wanted: np.mean([a == wanted for a in answers])
     all_shuffled = [a for t in fits for a in fits[t]["shuffled"]]
@@ -249,30 +254,32 @@ def summary(rows):
     if not any(used.values()):
         return
     fits = {t: {run: [r[run]["fits"] for r in used[t]] for run in RUNS} for t in TASKS}
-    print("\nshare of answers that fit the new / the old language, then the middle KL")
+    print("\nhow many answers fit the new / the old language, then the middle KL")
     print(f"{'task':<10}{'counted':>8}{'skipped':>8}" + "".join(f"{run:>24}" for run in RUNS))
     for t in TASKS:
         cells = ""
         for run in RUNS if used[t] else ():
-            new, old = (np.mean([f == w for f in fits[t][run]]) for w in ("new", "old"))
-            cells += f"{new:>10.0%} /{old:>5.0%}{np.median([r[run]['KL'] for r in used[t]]):>7.2f}"
+            new, old = (sum(f == w for f in fits[t][run]) for w in ("new", "old"))
+            cells += f"{new:>12} /{old:>3}{np.median([r[run]['KL'] for r in used[t]]):>7.2f}"
         print(f"{t:<10}{len(used[t]):>8}{sum(r.get('task') == t and 'skip' in r for r in rows):>8}{cells}")
     size = lambda change: np.linalg.norm(list(change.values()))
     for t in FOLLOW:
-        if used[t]:
-            shorter = np.median([1 - size(r[REMOVED]["change"]) / size(r["change"]) for r in used[t]])
-            print(f"{t}, answer removed: {np.mean([r[REMOVED]['fits'] == 'new' for r in used[t]]):.0%} still follow "
-                  f"the swap; the change became {shorter:.0%} shorter")
-    if used["continue"]:
-        real, twin = (np.median([r[run]["KL"] for r in used["continue"]]) for run in ("real", "shuffled"))
-        if real <= twin:
-            print("careful: in 'continue' the edit moved the next word no more than its shuffled twin, so "
-                  "staying in the old language says little")
-    verdict, parts = apply_rule(fits)
+        print(f"{t}, answer removed: {sum(r[REMOVED]['fits'] == 'new' for r in used[t])} of {len(used[t])} "
+              "still follow the swap")
+    middle_kl = lambda run: np.median([r[run]["KL"] for r in used["continue"]]) if used["continue"] else 0.0
+    if middle_kl("real") <= middle_kl("shuffled"):
+        print("in 'continue' the edit moved the next word no more than its shuffled twin")
+    verdict, parts = apply_rule(fits, middle_kl("real"), middle_kl("shuffled"))
     done = sum(r.get("task") in TASKS for r in rows)
     print(f"RULE: {verdict}"
           + (" (" + ", ".join(f"{k}: {'yes' if v else 'no'}" for k, v in parts.items()) + ")" if parts else "")
           + ("" if done == 8 * len(TASKS) else "  (not final: some passages are still missing)"))
+    followers = [r for t in FOLLOW for r in used[t]]
+    if followers:
+        successes = [r for r in followers if r["real"]["fits"] == "new"]
+        shorter = np.median([1 - size(r[REMOVED]["change"]) / size(r["change"]) for r in followers])
+        print("  wording: " + survival_wording(sum(r[REMOVED]["fits"] == "new" for r in successes), len(successes),
+                                               shorter, "the model works from the swapped language"))
 
 
 def main():

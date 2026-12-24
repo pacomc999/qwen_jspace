@@ -26,7 +26,7 @@ import tiny_push  # noqa: E402
 import workspace_layers  # noqa: E402
 from experiment_tools import (answer_starts, final_rows, log_probability, logit_direction, plain, recorded,  # noqa: E402
                               replay, shuffled_replay, token_ranks, top_words_and_kurtosis,
-                              without_words)
+                              survival_wording, without_words)
 
 WIDTH, STREAMS, VOCAB = 8, 4, 9000
 rng = np.random.default_rng(0)
@@ -695,15 +695,19 @@ def check_language_swap():
     language_swap.summary(rows)
 
     # --- The rule ---
-    def rule(author, hello, stay, twin):
+    def rule(author, hello, stay, twin, moved=1.0):
         some = lambda n, word, other: [word] * n + [other] * (8 - n)
         real = {"name": some(8, "new", "old"), "author": some(author, "new", "old"),
                 "hello": some(hello, "new", "neither"), "continue": some(stay, "old", "new"),
                 "oddity": some(8, "old", "new")}
         return language_swap.apply_rule({t: {"real": r, "shuffled": some(twin, "old", "neither")}
-                                         for t, r in real.items()})[0]
+                                         for t, r in real.items()}, moved, 0.5)[0]
     assert rule(4, 4, 7, 8) == "PASS" and rule(3, 8, 8, 8) == "FAIL"
     assert rule(8, 8, 6, 8) == "FAIL" and rule(8, 8, 8, 7) == "FAIL"
+    assert rule(8, 8, 8, 8, moved=0.5) == "CANNOT BE JUDGED"
+    say = lambda *numbers: survival_wording(*numbers, "it reasons")
+    assert say(4, 8, 0.1).startswith("it reasons") and say(4, 8, 0.9).startswith("it reasons")
+    assert say(3, 8, 0.1).startswith("mostly a direct push") and "cannot be judged" in say(3, 8, 0.3)
     print("ok    language swap: the judge, only the question is edited, saving, the rule")
 
 
@@ -752,11 +756,11 @@ def check_many_functions():
     lens = FakeLens()
     lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
     old_root, tables = report_tests.ROOT, {}
-    for name, prefix, stop in (("whole", False, None), ("broken off", False, 50), ("prefix", True, None)):
+    for name, stop in (("whole", None), ("broken off", 50)):
         with tempfile.TemporaryDirectory() as folder:
             report_tests.ROOT = Path(folder)
             try:
-                args = Namespace(model="qwen4", limit=None, n_ctx=128, prefix=prefix)
+                args = Namespace(model="qwen4", limit=None, n_ctx=128)
                 model = FunctionModel(lens, {})
                 model.stopped_after = stop
                 try:
@@ -775,6 +779,13 @@ def check_many_functions():
     assert count("normal") == 64 and count("swap") == count("answer removed") == 186 and count("shuffled") == 63
     assert all(r["gives new answer"] for r in rows if r.get("kind") == "swap")
     many_functions.summary(rows)
+
+    # only the two questions that start with the argument get the neutral text
+    long = {r["function"] for r in rows if r.get("kind") == "normal" and "\n" in r["prompt"]}
+    assert long == {"continent", "square"}
+    # the digits of the bigger numbers count as starts of the answer
+    digit = lambda answer, n: model.tokenize(n)[0] in many_functions.starts_of(model, answer)
+    assert digit("twenty", "2") and digit("eighteen", "1") and digit("eighty", "8") and digit("six", "6")
 
     # --- The rule ---
     yes = lambda n: np.arange(48) < n

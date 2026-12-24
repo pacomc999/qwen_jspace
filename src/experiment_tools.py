@@ -278,6 +278,24 @@ def without_words(lens, changes, tokens):
     return trimmed
 
 
+MOST_REMOVED = 0.25      # above this a failure without the answer part cannot be judged
+
+
+def survival_wording(survived, successes, shorter, claim):
+    """What may be said after the answer part was removed from the edit.
+
+    survived: how many of the successes still work. shorter: by how much the change shrank (0 to 1).
+    """
+    if successes == 0:
+        return "no successes, so nothing to say about the answer part"
+    if survived >= successes / 2:
+        return f"{claim} ({survived} of {successes} successes survive without the answer part)"
+    counts = f"only {survived} of {successes} successes survive without the answer part"
+    if shorter > MOST_REMOVED:
+        return f"whether \"{claim}\" cannot be judged ({counts}, but the change became {shorter:.0%} shorter)"
+    return f"mostly a direct push on the answer ({counts})"
+
+
 def change_sizes(changes):
     """Total length of the change per layer."""
     return {str(layer): round(float(np.linalg.norm(c)), 3) for layer, c in changes.items()}
