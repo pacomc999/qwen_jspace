@@ -122,6 +122,38 @@ def run_to_answer(session, prompt, new_words):
     return prompt, run
 
 
+# ---- A word's direction for the logit lens on Qwen 4 ----
+
+def logit_direction(lens, states, token):
+    """The unit direction of h that raises a word's logit lens score most, averaged over states.
+
+    Qwen 4's last mixer is not linear (it normalises and gates its four streams), so the logit lens
+    has no fixed direction per word. We take the gradient at each row of states [n, width] and
+    average, as the J-lens does, only without the layers in between. The steps below walk
+    backwards through Lens.mix_streams.
+    """
+    norm, down, up = (lens.mixer[k].astype(np.float64) for k in ("norm", "down", "up"))
+    n_streams, width = norm.shape
+    word = lens.unembed[token].astype(np.float64) / n_streams
+    sigmoid = lambda x: 1 / (1 + np.exp(-np.clip(x, -500, 500)))
+
+    # --- Forwards: keep what the way back needs ---
+    x = states.astype(np.float64).reshape(len(states), n_streams, width)
+    size = np.sqrt((x * x).mean(-1, keepdims=True) + lens.eps)
+    xn = norm * x / size
+    low = xn.reshape(len(x), -1) @ down.T / n_streams
+    gate = sigmoid((low * sigmoid(low)) @ up.T).reshape(xn.shape)
+
+    # --- Backwards: straight through the gate, and around through the small net ---
+    to_gate = (word * xn * gate * (1 - gate)).reshape(len(x), -1)
+    to_low = (to_gate @ up) * sigmoid(low) * (1 + low * (1 - sigmoid(low)))
+    to_xn = word * gate + (to_low @ down / n_streams).reshape(xn.shape)
+    to_x = norm * to_xn / size
+    to_x -= x * (norm * to_xn * x).sum(-1, keepdims=True) / (width * size ** 3)
+    direction = to_x.reshape(len(x), -1).mean(0)
+    return (direction / np.linalg.norm(direction)).astype(np.float32)
+
+
 # ---- Statistics ----
 
 def mcnemar(a, b):
@@ -217,6 +249,33 @@ def shuffled_replay(changes, streams, seed):
             return h + twin if len(h) == len(twin) and positions[0] == 0 else h
         return edit
     return {layer: make_edit(change) for layer, change in changes.items()}
+
+
+def replay(changes):
+    """Add recorded changes to the prompt, as they are. New words stay as they are."""
+    def make_edit(change):
+        def edit(h, positions):
+            return h + change if len(h) == len(change) and positions[0] == 0 else h
+        return edit
+    return {layer: make_edit(change) for layer, change in changes.items()}
+
+
+def without_words(lens, changes, tokens):
+    """A recorded change without its part along the lens directions of some words, e.g. the answers.
+
+    Use: swapping France for Italy also pushes "French" towards "Italian" a little, because those
+    words have similar directions. If the edit still works without that part, the model really went
+    on from the swapped word. We trim the recording and never work the edit out again: a later
+    layer would put back what an earlier one left out. Run the result with replay().
+    """
+    trimmed = {}
+    for layer, change in changes.items():
+        directions = np.stack([lens.concept(layer, t) for t in tokens], axis=1).astype(np.float64)
+        # spellings overlap (" Paris", "Paris"), so remove the whole space they span
+        base, strength, _ = np.linalg.svd(directions, full_matrices=False)
+        base = base[:, strength > 1e-6 * strength[0]].astype(np.float32)
+        trimmed[layer] = change - (change @ base) @ base.T
+    return trimmed
 
 
 def change_sizes(changes):

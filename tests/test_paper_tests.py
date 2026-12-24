@@ -13,7 +13,10 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+import language_swap  # noqa: E402
 import list_capacity  # noqa: E402
+import many_functions  # noqa: E402
+import play  # noqa: E402
 import prefix_test  # noqa: E402
 import remove_jspace  # noqa: E402
 import report_tests  # noqa: E402
@@ -21,8 +24,9 @@ import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
 import workspace_layers  # noqa: E402
-from experiment_tools import (answer_starts, final_rows, log_probability, plain, recorded,  # noqa: E402
-                              shuffled_replay, token_ranks, top_words_and_kurtosis)
+from experiment_tools import (answer_starts, final_rows, log_probability, logit_direction, plain, recorded,  # noqa: E402
+                              replay, shuffled_replay, token_ranks, top_words_and_kurtosis,
+                              without_words)
 
 WIDTH, STREAMS, VOCAB = 8, 4, 9000
 rng = np.random.default_rng(0)
@@ -398,9 +402,18 @@ def check_list_capacity():
                 assert [ranks[layers.index(l), comma, comma - k] for k, l in enumerate((20, 21, 22))] == [1, 1, 1]
             list_capacity.run_all(model, lens, args, report_tests.Trials("fake"))
             assert model.runs == 3, "finished lists must not run again"
-            list_capacity.summary(rows)
+            list_capacity.summary(rows, Path(folder) / "results/report_tests/fake")
         finally:
             report_tests.ROOT = old_root
+
+    # --- The two wording controls ---
+    ranks = np.full((40, 80), 100)
+    ranks[19, :10] = ranks[24, :4] = 1                    # 10 old words shown at comma 20, 4 at comma 25
+    assert list_capacity.fading([ranks]) == (10, 4)
+    own, other = np.full((40, 80), 100), np.full((40, 80), 100)
+    own[9:20, 20:40], other[9:20, 20:30] = 1, 1           # words 21 to 40 all shown, and half of them
+    shares = list_capacity.shown_before_reading([own], [other])
+    assert 0.7 < shares[0] < 1 and shares[1] == 0.5, "words 11 to 20 are unread too, but not shown"
 
     # --- The rule ---
     flat, nothing = np.minimum(np.arange(1, 41), 6.0), np.zeros(40)
@@ -435,7 +448,9 @@ class SwapModel(ThinkingModel):
         for layer, edit in (edits or {}).items():
             states[layer] = np.asarray(edit(states[layer], list(range(len(tokens)))))
             changed = np.where((states[layer] != clean[layer]).any(1))[0]
-            assert len(changed) and changed[0] == first + 1, "only the question may change, without Fact"
+            assert not len(changed) or changed[0] >= first + 1, "only the question may change, without Fact"
+            if np.abs(states[layer] - clean[layer]).max() > 1e-3:      # more than leftover rounding
+                assert changed[0] == first + 1, "every word of the question must change"
         reading = self.lens.J(20) @ states[20][-1]
         lead = float(reading @ (dst - src)) * (self.gain if first else 1.0)
         answer = question["answer"]
@@ -485,6 +500,39 @@ def check_prefix_test():
     print("ok    prefix test: only the question is edited, both versions match, the rule")
 
 
+def check_logit_direction():
+    """The gradient must match small steps through the real mix_streams formula."""
+    pick, low = np.random.default_rng(1), 5
+    lens = Namespace(eps=1e-6, unembed=pick.normal(size=(20, WIDTH)), mixer={
+        "norm": pick.normal(size=(STREAMS, WIDTH)), "down": pick.normal(size=(low, STREAMS * WIDTH)),
+        "up": pick.normal(size=(STREAMS * WIDTH, low))})
+    states, token, step = pick.normal(size=(6, STREAMS * WIDTH)) * 3, 7, 1e-5
+    score = lambda h: play.Lens.mix_streams(lens, h) @ lens.unembed[token]
+    slopes = np.array([(score(states + step * e) - score(states - step * e)) / (2 * step)
+                       for e in np.eye(STREAMS * WIDTH)]).mean(1)
+    assert np.allclose(logit_direction(lens, states, token), slopes / np.linalg.norm(slopes), atol=1e-5)
+    print("ok    logit direction: equals small steps through the mixer")
+
+
+def check_without_words():
+    """Nothing is left along the answers' directions, nothing else is touched, nothing is worked out again."""
+    lens = FakeLens()
+    changes = {l: rng.normal(size=(6, WIDTH * STREAMS)).astype(np.float32) for l in (5, 9)}
+    changes[5][0] = 0
+    tokens = [11, 12, 11]                       # one word twice: spellings may point the same way
+    trimmed = without_words(lens, changes, tokens)
+    for layer in changes:
+        directions = np.stack([lens.concept(layer, t) for t in (11, 12)])
+        assert np.abs(trimmed[layer] @ directions.T).max() < 1e-4
+        taken = changes[layer] - trimmed[layer]
+        rest = taken - (taken @ np.linalg.pinv(directions)) @ directions
+        assert np.abs(rest).max() < 1e-4, "took away more than the answers' directions"
+    assert (trimmed[5][0] == 0).all()
+    h, edit = rng.normal(size=(6, WIDTH * STREAMS)).astype(np.float32), replay(trimmed)[5]
+    assert np.allclose(edit(h, list(range(6))), h + trimmed[5]) and (edit(h[:1], [6]) == h[:1]).all()
+    print("ok    answer part: only the answers' directions leave the recorded change")
+
+
 def check_layer_scan():
     lens = FakeLens()
     lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
@@ -492,7 +540,7 @@ def check_layer_scan():
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
-            # the model's hidden word sits at layer 20, so only settings with layer 20 may work
+            # the model's hidden word sits at layer 20, so only ranges with layer 20 may work
             model = SwapModel(lens, prefix_test.load_questions(), 1.0)
             args = Namespace(model="qwen4", limit=2, n_ctx=128, prefix=False)
             swap_layer_scan.run_all(model, lens, args, report_tests.Trials("fake"))
@@ -504,33 +552,38 @@ def check_layer_scan():
         finally:
             report_tests.ROOT = old_root
     first, second = (swap_layer_scan.used_rows(rows, half) for half in ("choose", "confirm"))
-    assert not {r["id"] for r in first} & {r["id"] for r in second} and len(first) > 30 and len(second) > 30
+    assert len(first) > 30 and len(second) > 30
     assert all(r["place"] % 2 == 0 for r in first) and all(r["place"] % 2 == 1 for r in second)
     choice = next(r for r in rows if r["id"] == "(choice)")
-    start, end = swap_layer_scan.SETTINGS[choice["chosen"]][0]
-    assert start <= 20 <= end and choice["chosen"].endswith("x2") and choice["band"] == "15-36 x2"
-    assert abs(swap_layer_scan.beats(first, "4-11 x2", "shuffled")).max() < 1e-3, "layer 20 was not touched"
-    # the choice may use the first half only
-    assert rows.index(choice) > max(rows.index(r) for r in first)
-    assert rows.index(choice) < min(rows.index(r) for r in second)
-    assert all(set(r["settings"]) == {choice["chosen"], choice["band"]} for r in second)
-    assert all(r["unrelated word"].lower() not in r["prompt"].lower().split() for r in second)
+    (start, end), (a, b) = (swap_layer_scan.WINDOWS[choice[k]] for k in ("winner", "rival"))
+    assert start <= 20 <= end and (b < start or a > end)
+    assert abs(swap_layer_scan.gain(first, "4-11")).max() < 1e-3, "layer 20 was not touched"
+    # the choice uses the first half only, and the band is not part of it
+    assert all("15-36" not in r["ranges"] for r in first)
+    assert max(rows.index(r) for r in first) < rows.index(choice) < min(rows.index(r) for r in second)
+    for r in second:
+        assert r["unrelated word"].lower() not in r["prompt"].lower().split()
+        for runs in r["ranges"].values():       # each twin is as large as the change it is made from
+            for twin, of in (("shuffled", "real"), ("answer removed, shuffled", "answer removed")):
+                if twin in runs:
+                    assert all(abs(runs[twin]["change"][l] - v) < 0.02 for l, v in runs[of]["change"].items())
     swap_layer_scan.summary(rows)
 
     # --- The rule on made-up numbers ---
-    noise = np.random.default_rng(3).normal(size=(30, 6)) * 0.3
-    def made(real, unrelated, band_real, new_moves=True):
-        run = lambda gain, j, i: {"log p new": -5 + (gain + noise[i, j] if new_moves else 0),
-                                  "log p old": -1 - (0 if new_moves else gain + noise[i, j])}
-        return [{"clean": {"log p new": -5, "log p old": -1}, "settings": {
-            name: {"real": run(g, j, i), "shuffled": run(0, j + 1, i), "unrelated": run(unrelated, j + 2, i)}
-            for name, g, j in (("20-27 x2", real, 0), ("15-36 x2", band_real, 3))}} for i in range(30)]
-    word = lambda *a: swap_layer_scan.apply_rule(made(*a), "20-27 x2", "15-36 x2")[0]
-    assert word(3, 0, 1) == "WORKS and FITS BETTER than Claude's range"
-    assert word(3, 0, 3).startswith("WORKS, not shown")
-    assert word(3, 3, 1) == "FAIL"               # any other word does the same
-    assert word(3, 0, 1, False) == "FAIL"        # only the old answer falls
-    assert swap_layer_scan.apply_rule(made(3, 0, 3), "15-36 x2", "15-36 x2")[0].startswith("WORKS, not shown")
+    noise = np.random.default_rng(3).normal(size=(30, 12)) * 0.3
+    def made(real=3, unrelated=0, rival=0, band=1, removed=2, only_old_falls=False):
+        def run(gain, i, j):
+            moved = gain + noise[i, j]
+            return {"log p new": -5 + (0 if only_old_falls else moved), "log p old": -1 - (moved if only_old_falls else 0)}
+        versions = lambda gain, i, j: {"real": run(gain, i, j), "shuffled": run(0, i, j + 1), "unrelated": run(unrelated, i, j + 2),
+                                       "answer removed": run(removed, i, j + 3), "answer removed, shuffled": run(0, i, j + 4)}
+        rows = [{"clean": {"log p new": -5, "log p old": -1}, "ranges": {
+            "20-27": versions(real, i, 0), "4-11": versions(rival, i, 5), "15-36": versions(band, i, 6)}} for i in range(30)]
+        return {k: all(t[-1] for t in v) for k, v in swap_layer_scan.apply_rule(rows, "20-27", "4-11").items()}
+    assert all(made().values())
+    assert not made(unrelated=3)["WORKS"] and not made(only_old_falls=True)["WORKS"]
+    assert not made(rival=3)["LOCATED"] and not made(band=3)["FITS BETTER"]
+    assert not made(removed=0)["REASONS ON"] and made(removed=0)["WORKS"]
     print("ok    layer scan: halves kept apart, the choice comes first, the right layers win, the rule")
 
 
@@ -567,6 +620,172 @@ def check_tiny_push():
     print("ok    tiny push: size, saving, resuming")
 
 
+class LanguageModel(ThinkingModel):
+    """Reads the language at layer 20 for author, hello and name; continues and compares without it."""
+    says = {"name": {c: c for c in language_swap.CYCLE}, "hello": {c: w[0] for c, w in language_swap.HELLO.items()},
+            "author": {"French": "Hugo", "German": "Goethe", "Spanish": "Cervantes", "Italian": "Dante"},
+            "continue": {"French": "et elle était dans la maison", "German": "und er war mit dem Hund",
+                         "Spanish": "y el perro era muy viejo", "Italian": "e il cane era nella casa"}}
+
+    def __init__(self, lens, data):
+        super().__init__(lens, {})
+        self.data = data
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
+        tokens = self.tokenize(prompt)
+        assert not (edits and edit_new_tokens)
+        start = lambda p: p["text"].split(". ", 1)[0]
+        passage = next(p for p in self.data["passages"] if start(p) in prompt)
+        languages = {c: self.lens.unembed[self.tokenize(" " + c)[0]] for c in language_swap.CYCLE}
+        states = {l: np.random.default_rng(l).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32)
+                  for l in range(40)}
+        states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (50 * languages[passage["category"]])
+        clean = {l: h.copy() for l, h in states.items()}
+        end_of_passage = len(self.tokenize(prompt[:prompt.index(passage["text"][-15:]) + 15]))
+        for layer, edit in (edits or {}).items():
+            states[layer] = np.asarray(edit(states[layer], list(range(len(tokens)))))
+            changed = np.where((states[layer] != clean[layer]).any(1))[0]
+            assert not len(changed) or changed[0] >= end_of_passage, "the passage must not be edited"
+        reading = self.lens.J(20) @ states[20][-1]
+        held = max(languages, key=lambda c: float(reading @ languages[c]))
+        questions = {"name": "Which language", "author": "famous author", "hello": "word for hello",
+                     "continue": "Continue it", "oddity": "Is one sentence"}
+        task = next(t for t, words in questions.items() if words in prompt)
+        if task == "oddity":
+            text = "Yes" if any(odd in prompt for odd in language_swap.ODD_SENTENCES.values()) else "No"
+        else:
+            text = self.says[task][passage["category"] if task == "continue" else held]
+        first = np.zeros(VOCAB, np.float32)
+        first[self.tokenize(text)[0]] = 20
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=first, text=text)
+
+
+def check_language_swap():
+    data = json.loads((report_tests.PROMPTS / "selectivity-language.json").read_text(encoding="utf-8"))
+    # --- The judge knows every passage and every sentence we put in ---
+    third = {"fr": "Spanish", "de": "Italian", "es": "French", "it": "German"}
+    for p in data["passages"]:
+        assert language_swap.language_of(p["text"]) == p["category"]
+        assert language_swap.language_of(language_swap.ODD_SENTENCES[p["key"]]) == third[p["key"][:2]]
+    judge = lambda task, text: language_swap.judge(task, text, "Spanish", "Italian", data["authors"])
+    assert judge("author", "Garcia Marquez") == judge("author", "García Márquez") == "old"
+    assert judge("author", "Dante Alighieri") == "new" and judge("author", "Shakespeare") == "neither"
+    assert judge("hello", "**Hola**") == "old" and judge("hello", "Ciao!") == "new"
+    assert judge("oddity", "Yes.") == "old" and judge("oddity", "Not sure") == "neither"
+    assert judge("continue", "zzz qqq") == "neither"
+
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            args = Namespace(model="qwen4", limit=None, n_ctx=256)
+            for _ in range(2):          # the second time everything is done already
+                language_swap.run_all(LanguageModel(lens, data), lens, args, report_tests.Trials("fake"))
+            rows = report_tests.Trials("fake").rows
+        finally:
+            report_tests.ROOT = old_root
+    assert len(rows) == 1 + 40 and not any("skip" in r for r in rows)
+    size = lambda change: np.linalg.norm(list(change.values()))
+    for r in rows[1:]:
+        assert ("answer removed" in r) == (r["task"] in language_swap.FOLLOW)
+        assert "answer removed" not in r or size(r["answer removed"]["change"]) < size(r["change"])
+    assert all(r["real"]["fits"] == ("old" if r["task"] in language_swap.STAY else "new") for r in rows[1:])
+    language_swap.summary(rows)
+
+    # --- The rule ---
+    def rule(author, hello, stay, twin):
+        some = lambda n, word, other: [word] * n + [other] * (8 - n)
+        real = {"name": some(8, "new", "old"), "author": some(author, "new", "old"),
+                "hello": some(hello, "new", "neither"), "continue": some(stay, "old", "new"),
+                "oddity": some(8, "old", "new")}
+        return language_swap.apply_rule({t: {"real": r, "shuffled": some(twin, "old", "neither")}
+                                         for t, r in real.items()})[0]
+    assert rule(4, 4, 7, 8) == "PASS" and rule(3, 8, 8, 8) == "FAIL"
+    assert rule(8, 8, 6, 8) == "FAIL" and rule(8, 8, 8, 7) == "FAIL"
+    print("ok    language swap: the judge, only the question is edited, saving, the rule")
+
+
+class FunctionModel(ThinkingModel):
+    """Holds the argument at layer 20 on the last word, and answers for whichever argument is there."""
+    stopped_after = None                 # to act out a run that breaks off
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
+        assert not (edits and edit_new_tokens)
+        self.runs += 1
+        if self.stopped_after and self.runs > self.stopped_after:
+            raise KeyboardInterrupt
+        tokens = self.tokenize(prompt)
+        function, arg = next((f, a) for f in many_functions.load_functions() for a in f["args"]
+                             if prompt.rstrip().endswith(f["template"].replace("{arg}", a)))
+        first = len(tokens) - len(self.tokenize(function["template"].replace("{arg}", arg)
+                                                + (" " if prompt.endswith(" ") else "")))
+        vectors = {a: self.lens.unembed[self.tokenize(" " + a)[0]] for a in function["args"]}
+        states = {l: np.random.default_rng(l).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32)
+                  for l in range(40)}
+        states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (50 * vectors[arg])
+        clean = {l: h.copy() for l, h in states.items()}
+        for layer, edit in (edits or {}).items():
+            states[layer] = np.asarray(edit(states[layer], list(range(len(tokens)))))
+            changed = np.where((states[layer] != clean[layer]).any(1))[0]
+            assert not len(changed) or changed[0] >= max(first, 1), "never the very first word, nor the prefix"
+            if np.abs(states[layer] - clean[layer]).max() > 1e-3:      # more than leftover rounding
+                assert changed[0] == max(first, 1), "every word of the question must change"
+        reading = self.lens.J(20) @ states[20][-1]
+        held = max(vectors, key=lambda a: float(reading @ vectors[a]))
+        # this model does not know what sharks live in
+        answer = "water" if (function["name"], arg) == ("habitat", "shark") else function["answers"][held]
+        answer = many_functions.SAME_NUMBER.get(answer, answer)
+        top = answer if prompt.endswith(" ") else " " if answer[0].isdigit() else " " + answer
+        scores = np.zeros(VOCAB, np.float32)
+        scores[self.tokenize(top)[0]] = 20
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, text=f" {answer}.")
+
+
+def check_many_functions():
+    assert many_functions.begins_with(" 25. So", "twenty") and many_functions.begins_with(" Four", "4")
+    assert many_functions.begins_with(" Valentine's Day", "Valentine") and not many_functions.begins_with("", "two")
+    assert abs(many_functions.rank_correlation([1, 2, 3, 4], [1, 4, 9, 16]) - 1) < 1e-9
+    assert many_functions.rank_correlation([1, 2, 3], [5, 5, 5]) == 0
+
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    old_root, tables = report_tests.ROOT, {}
+    for name, prefix, stop in (("whole", False, None), ("broken off", False, 50), ("prefix", True, None)):
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT = Path(folder)
+            try:
+                args = Namespace(model="qwen4", limit=None, n_ctx=128, prefix=prefix)
+                model = FunctionModel(lens, {})
+                model.stopped_after = stop
+                try:
+                    many_functions.run_all(model, lens, args, report_tests.Trials("fake"))
+                except KeyboardInterrupt:
+                    model.stopped_after = None
+                    many_functions.run_all(model, lens, args, report_tests.Trials("fake"))
+                tables[name] = report_tests.Trials("fake").rows
+            finally:
+                report_tests.ROOT = old_root
+    rows = tables["whole"]
+    strip = lambda rows: sorted((r["id"], r.get("text")) for r in rows)
+    assert strip(rows) == strip(tables["broken off"]), "a run that broke off must end up the same"
+    count = lambda kind: sum(r.get("kind") == kind for r in rows)
+    # 63 right answers; pairs: 15 functions x 12, and 6 for the one with three right arguments
+    assert count("normal") == 64 and count("swap") == count("answer removed") == 186 and count("shuffled") == 63
+    assert all(r["gives new answer"] for r in rows if r.get("kind") == "swap")
+    many_functions.summary(rows)
+
+    # --- The rule ---
+    yes = lambda n: np.arange(48) < n
+    def rule(*works, twin=0):
+        names = ("countries", "months", "animals", "numbers")
+        return many_functions.apply_rule(dict(zip(names, map(yes, works))), np.arange(64) < twin)
+    assert rule(30, 25, 25, 2) == "PASS" and rule(30, 25, 25, 2, twin=4) == "IN BETWEEN"
+    assert rule(35, 5, 5, 0) == "PARTLY" and rule(10, 5, 5, 5) == "FAIL" and rule(48, 48, 5, 5) == "IN BETWEEN"
+    print("ok    many functions: pairs, twins, breaking off, both prompt versions, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -578,8 +797,12 @@ def main():
     check_remove_jspace()
     check_list_capacity()
     check_prefix_test()
+    check_logit_direction()
+    check_without_words()
     check_layer_scan()
     check_tiny_push()
+    check_language_swap()
+    check_many_functions()
     print("PASS")
 
 

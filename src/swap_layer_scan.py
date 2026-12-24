@@ -1,6 +1,6 @@
 """In which layers does swapping the hidden word work best on Qwen 4?
 
-    .venv/Scripts/python src/swap_layer_scan.py --model qwen4 [--prefix]
+    .venv/Scripts/python src/swap_layer_scan.py --model qwen4
 
 So far we swapped in layers 15 to 36, the depth range the paper found for Claude. Qwen 4 may keep
 its workspace elsewhere. We try smaller windows, choose the best one on half of the two-step
@@ -13,19 +13,32 @@ Edit: exchange the hidden word and the swap word (France -> Italy), prompt only,
 Score: change in log p(new answer) - log p(old answer) at the first answer token, all spellings
 added up.
 
-CHOOSE    8 windows of 8 layers and the band 15 to 36, at x1 and x2, each real and shuffled (the real
-          edit's recorded change with its numbers shuffled). Highest mean of real minus shuffled wins.
-          The band's scale is picked the same way.
-CONFIRM   only those two settings, each real, shuffled, and swapped to an unrelated word. That word
-          is the stricter control, since a shuffled push is not a word at all.
+Double strength everywhere (single strength barely acts on Qwen 4).
 
-RULE, fixed before any run (private_notes/session_log.md, swap layer scan), confirm half:
-  WORKS        the chosen setting beats its shuffled twin and the unrelated word, both in the score
-               and in log p(new) alone (paired sign-flip test, p < 0.01 in all four)
-  FITS BETTER  WORKS, and real minus shuffled is larger than the band's, p < 0.05
-               Otherwise: "works, not shown to be better than Claude's range"
-  FAIL         WORKS does not hold
+CHOOSE    8 windows of 8 layers, each real and shuffled (the real edit's recorded change with its
+          numbers shuffled). Highest mean of real minus shuffled wins. The band 15 to 36 is not in
+          the choice: it edits 22 layers and could win just by pushing more.
+CONFIRM   the winner; the rival, which is the best window that shares no layer with the winner; and
+          the band. Versions:
+            real, shuffled             all three
+            unrelated                  winner and band: swapped to a word that has nothing to do
+                                       with the question. Stricter, as a shuffled push is no word
+            answer removed             winner and band: the real edit's recorded change without its
+                                       part along the lens directions of the old and new answer
+            answer removed, shuffled   the shuffled twin of that smaller change
+
+RULE, fixed before any run (private_notes/session_log.md, swap layer scan and its changes), confirm
+half, paired sign-flip tests:
+  WORKS        the winner beats its shuffled twin and the unrelated word, both in the score and in
+               log p(new) alone, p < 0.01 in all four. Otherwise FAIL
+  LOCATED      it beats the rival (real minus shuffled), p < 0.05. Only then "these layers rather
+               than those"
+  FITS BETTER  it beats the band (real minus shuffled), p < 0.05: 8 layers here do more than 22
+  REASONS ON   "answer removed" beats a shuffled twin in the score, p < 0.01. Only then "the model
+               goes on from the swapped word", and not "the edit pushed the answer itself"
+  Fewer than 15 usable questions: CANNOT BE JUDGED.
   "Like the paper" only if the new answer becomes the top word in 40% or more.
+--prefix only if the prefix test says WRITE MATTERS in favour of the prefix.
 
 Every question is saved at once in results/report_tests/; run again to continue, --summary to
 only print the totals. The choice is written to the file before the confirm half starts.
@@ -40,23 +53,19 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (add_prefix, answer_starts, change_sizes, only_from, plain, recorded,
-                              run_to_answer, shuffled_replay, sign_flip_p)
+from experiment_tools import (add_prefix, answer_starts, change_sizes, only_from, plain, recorded, replay,
+                              run_to_answer, shuffled_replay, sign_flip_p, without_words)
 from gguf_session import GGUFSession
 from list_capacity import word_pools
 from prefix_test import check_prefixes, load_questions, measured
 from report_tests import Trials, one_token
 
-WINDOWS = [(start, start + 7) for start in (4, 8, 12, 16, 20, 24, 28, 31)]
-BAND, SCALES, NEW_WORDS = (15, 36), (1, 2), 3
-
-
-def setting_name(window, scale):
-    return f"{window[0]}-{window[1]} x{scale}"
-
-
-SETTINGS = {setting_name(w, s): (w, s) for w in WINDOWS + [BAND] for s in SCALES}
-BAND_SETTINGS = [setting_name(BAND, s) for s in SCALES]
+WINDOWS = {f"{start}-{start + 7}": (start, start + 7) for start in (4, 8, 12, 16, 20, 24, 28, 31)}
+BAND = "15-36"
+RANGES = {**WINDOWS, BAND: (15, 36)}
+SCALE, NEW_WORDS, FEWEST = 2, 3, 15
+BASIC = ("real", "shuffled")
+FULL = BASIC + ("unrelated", "answer removed", "answer removed, shuffled")
 
 
 # ---- One question ----
@@ -69,8 +78,8 @@ def unrelated_word(session, question, words, seed):
     return fitting[np.random.default_rng(seed).integers(len(fitting))]
 
 
-def ask(session, lens, question, number, settings, words, use_prefix):
-    """The normal run, then every setting as real, shuffled and (if words are given) unrelated."""
+def ask(session, lens, question, number, plan, words, use_prefix):
+    """The normal run, then every layer range of the plan: {range: versions to run}."""
     row = {"id": question["name"], "place": number, "half": "confirm" if number % 2 else "choose"}
     src, dst = (one_token(session, " " + question[k]) for k in ("intermediate", "swap_to"))
     if src is None or dst is None:
@@ -82,68 +91,85 @@ def ask(session, lens, question, number, settings, words, use_prefix):
     if use_prefix:
         prompt, first = add_prefix(session, prompt, number // 2)     # both texts in both halves
     prompt, clean = run_to_answer(session, prompt, NEW_WORDS)
-    row.update(prompt=prompt, clean=measured(session, clean, new, old), settings={})
+    row.update(prompt=prompt, clean=measured(session, clean, new, old), ranges={})
     if int(np.argmax(clean.first_logits)) not in old:
         return {**row, "skip": "not right without an edit"}
 
-    seed = zlib.crc32(question["name"].encode())        # one shuffle per question, for all settings
-    if words:
+    seed = zlib.crc32(question["name"].encode())        # one shuffle per question, for all ranges
+    if any("unrelated" in versions for versions in plan.values()):
         row["unrelated word"] = unrelated_word(session, question, words, seed)
-    for name in settings:
-        window, scale = SETTINGS[name]
-        layers, changes = list(range(window[0], window[1] + 1)), {}
+    for name, versions in plan.items():
+        layers = list(range(RANGES[name][0], RANGES[name][1] + 1))
+        changes = {version: {} for version in versions}
 
         def swap_to(token):
-            return only_from(play.swap_edits(lens, src, token, layers, clean.residuals, scale), first + 1)
+            swap = play.swap_edits(lens, src, token, layers, clean.residuals, SCALE)
+            return only_from(swap, first + 1)
 
-        def run(edits):
-            return measured(session, session.run(prompt, NEW_WORDS, edits=edits, edit_new_tokens=False), new, old)
-
-        out = {"real": run(recorded(swap_to(dst), changes))}
-        out["shuffled"] = run(shuffled_replay(changes, session.n_streams, seed))
-        if words:
-            out["unrelated"] = run(swap_to(one_token(session, " " + row["unrelated word"])))
-        row["settings"][name] = {**out, "change": change_sizes(changes)}
+        out = {}
+        for version in versions:        # "real" comes first: the others reuse its recorded change
+            if version == "real":
+                edits = swap_to(dst)
+            elif version == "unrelated":
+                edits = swap_to(one_token(session, " " + row["unrelated word"]))
+            elif version == "answer removed":
+                edits = replay(without_words(lens, changes["real"], old + new))
+            else:
+                twin_of = "real" if version == "shuffled" else "answer removed"
+                edits = shuffled_replay(changes[twin_of], session.n_streams, seed)
+            run = session.run(prompt, NEW_WORDS, edits=recorded(edits, changes[version]), edit_new_tokens=False)
+            out[version] = {**measured(session, run, new, old), "change": change_sizes(changes[version])}
+        row["ranges"][name] = out
     return row
 
 
 # ---- Scores, the choice and the rule ----
 
-def score(row, name, kind, only_new=False):
+def score(row, name, version, only_new=False):
     """Change in log p(new) - log p(old), or in log p(new) alone, against the normal run."""
-    run, clean = row["settings"][name][kind], row["clean"]
+    run, clean = row["ranges"][name][version], row["clean"]
     change = run["log p new"] - clean["log p new"]
     return change if only_new else change - (run["log p old"] - clean["log p old"])
 
 
-def beats(rows, name, control, only_new=False):
-    """Per question: how much further the real swap moves the score than the control."""
-    return np.array([score(r, name, "real", only_new) - score(r, name, control, only_new) for r in rows])
+def gain(rows, name, version="real", control="shuffled", only_new=False):
+    """Per question: how much further one version moves the score than another."""
+    return np.array([score(r, name, version, only_new) - score(r, name, control, only_new) for r in rows])
 
 
 def choose(rows):
-    """(best setting, best scale of the band), both by the mean of real minus shuffled."""
-    mean = {name: beats(rows, name, "shuffled").mean() for name in SETTINGS}
-    return max(mean, key=mean.get), max(BAND_SETTINGS, key=mean.get)
+    """(winner, best window that shares no layer with it), by the mean of real minus shuffled."""
+    mean = {name: gain(rows, name).mean() for name in WINDOWS}
+    winner = max(mean, key=mean.get)
+    start, end = WINDOWS[winner]
+    apart = [name for name, (a, b) in WINDOWS.items() if b < start or a > end]
+    return winner, max(apart, key=mean.get)
 
 
-def apply_rule(rows, chosen, band):
-    """Returns (verdict, the tests as (what, mean, p))."""
-    tests = [(f"{chosen} against {control}, {'log p(new) alone' if only_new else 'score'}",
-              beats(rows, chosen, control, only_new), 0.01)
-             for control in ("shuffled", "unrelated") for only_new in (False, True)]
-    if chosen != band:
-        tests.append((f"{chosen} against the band {band}",
-                      beats(rows, chosen, "shuffled") - beats(rows, band, "shuffled"), 0.05))
-    results = [(what, d.mean(), sign_flip_p(d), d.mean() > 0 and sign_flip_p(d) < limit)
-               for what, d, limit in tests]
-    if not all(ok for *_, ok in results[:4]):
-        verdict = "FAIL"
-    elif len(results) == 5 and results[4][3]:
-        verdict = "WORKS and FITS BETTER than Claude's range"
-    else:
-        verdict = "WORKS, not shown to be better than Claude's range"
-    return verdict, results
+def share_removed(rows, name):
+    """How much shorter the change became without its answer part (median over questions)."""
+    size = lambda r, version: np.linalg.norm(list(r["ranges"][name][version]["change"].values()))
+    return float(np.median([1 - size(r, "answer removed") / size(r, "real") for r in rows]))
+
+
+def apply_rule(rows, winner, rival):
+    """{verdict: [(what is compared, mean, p, passed), ...]}."""
+    def test(what, differences, limit):
+        mean, p = differences.mean(), sign_flip_p(differences)
+        return what, float(mean), p, bool(mean > 0 and p < limit)
+
+    ours = gain(rows, winner)
+    removed = {name: test(f"{name} without the answer part, against its own shuffled twin",
+                          gain(rows, name, "answer removed", "answer removed, shuffled"), 0.01)
+               for name in (winner, BAND)}
+    return {
+        "WORKS": [test(f"{winner} against {control}, {'log p(new) alone' if only_new else 'score'}",
+                       gain(rows, winner, "real", control, only_new), 0.01)
+                  for control in ("shuffled", "unrelated") for only_new in (False, True)],
+        "LOCATED": [test(f"{winner} against the rival {rival}", ours - gain(rows, rival), 0.05)],
+        "FITS BETTER": [test(f"{winner} against the band {BAND}", ours - gain(rows, BAND), 0.05)],
+        "REASONS ON": [removed[winner]],
+        "REASONS ON (band)": [removed[BAND]]}
 
 
 # ---- Running ----
@@ -153,79 +179,95 @@ def used_rows(rows, half):
 
 
 def run_all(session, lens, args, trials):
-    trials.check_settings({"model": args.model, "settings": list(SETTINGS), "prefix": args.prefix,
+    trials.check_settings({"model": args.model, "ranges": RANGES, "scale": SCALE, "prefix": args.prefix,
                            "n_ctx": args.n_ctx, "repack": False})
     lens.concept = lru_cache(maxsize=300)(lens.concept)     # the same few vectors, many times
     questions = load_questions()
     if args.prefix:
         check_prefixes(session, questions)
 
-    def run_half(half, settings, words, limit):
+    def run_half(half, plan, words, limit):
         for number, question in enumerate(questions):
             if number % 2 != (half == "confirm") or question["name"] in trials.done:
                 continue
             if limit and len(used_rows(trials.rows, half)) >= limit:
                 return
             start = time.time()
-            row = ask(session, lens, question, number, settings, words, args.prefix)
+            row = ask(session, lens, question, number, plan, words, args.prefix)
             row["seconds"] = round(time.time() - start, 1)
             trials.add(row)
-            note = row.get("skip")
-            if not note:
-                gains = {name: beats([row], name, "shuffled")[0] for name in settings}
-                best = max(gains, key=gains.get)
-                note = f"best here: {best} ({gains[best]:+.2f} beyond shuffled)"
+            note = row.get("skip") or "beyond shuffled: " + ", ".join(
+                f"{name} {gain([row], name)[0]:+.1f}" for name in plan)
             print(f"{half} {number:>3} {question['name']:<34} {note}  ({row['seconds']:.0f}s)")
 
-    run_half("choose", list(SETTINGS), None, args.limit)
+    run_half("choose", {name: BASIC for name in WINDOWS}, None, args.limit)
     if args.limit:
         return                          # a quick try never makes the choice
     if "(choice)" not in trials.done:
-        chosen, band = choose(used_rows(trials.rows, "choose"))
-        trials.add({"id": "(choice)", "chosen": chosen, "band": band})
+        winner, rival = choose(used_rows(trials.rows, "choose"))
+        trials.add({"id": "(choice)", "winner": winner, "rival": rival})
     choice = next(r for r in trials.rows if r["id"] == "(choice)")
-    print(f"\nchosen on the first half: {choice['chosen']}; best of the band: {choice['band']}\n")
-    settings = list(dict.fromkeys([choice["chosen"], choice["band"]]))
-    run_half("confirm", settings, word_pools(session)["concepts"], None)
+    print(f"\nchosen on the first half: {choice['winner']}; rival without shared layers: {choice['rival']}\n")
+    plan = {choice["winner"]: FULL, choice["rival"]: BASIC, BAND: FULL}
+    run_half("confirm", plan, word_pools(session)["concepts"], None)
 
 
 def summary(rows):
-    share = lambda group, name, kind: np.mean([r["settings"][name][kind]["new on top"] for r in group])
     first, second = used_rows(rows, "choose"), used_rows(rows, "confirm")
     skips = [r["skip"] for r in rows if "skip" in r]
     print(f"\n{len(first)} questions to choose, {len(second)} to confirm; skipped: "
           + (", ".join(f"{skips.count(s)} {s}" for s in dict.fromkeys(skips)) or "none"))
+
+    def table(title, group, plan):
+        size = lambda run: np.linalg.norm(list(run["change"].values()))
+        print(f"\n{title}\n{'layers':<9}{'version':<27}{'score':>8}{'log p(new)':>12}{'new on top':>12}{'size':>8}")
+        for name, versions in plan.items():
+            for version in versions:
+                runs = [r["ranges"][name][version] for r in group]
+                print(f"{name:<9}{version:<27}{np.mean([score(r, name, version) for r in group]):>+8.2f}"
+                      f"{np.mean([score(r, name, version, True) for r in group]):>+12.2f}"
+                      f"{np.mean([x['new on top'] for x in runs]):>12.0%}{np.median([size(x) for x in runs]):>8.1f}")
+
     if first:
-        print(f"\nCHOOSE{'':<8}{'real':>8}{'shuffled':>10}{'real - shuffled':>17}{'new on top: real':>18}{'shuffled':>10}")
-        for name in SETTINGS:
-            means = [np.mean([score(r, name, kind) for r in first]) for kind in ("real", "shuffled")]
-            print(f"{name:<14}{means[0]:>+8.2f}{means[1]:>+10.2f}{means[0] - means[1]:>+17.2f}"
-                  f"{share(first, name, 'real'):>18.0%}{share(first, name, 'shuffled'):>10.0%}")
+        table("CHOOSE (mean change against the normal run)", first, {name: BASIC for name in WINDOWS})
     choice = next((r for r in rows if r["id"] == "(choice)"), None)
-    if not choice or len(second) < 2:
+    if not choice or not second:
         return
-    print(f"\nCONFIRM{'':<7}{'real':>8}{'shuffled':>10}{'unrelated':>11}   new on top: real, shuffled, unrelated")
-    for name in dict.fromkeys([choice["chosen"], choice["band"]]):
-        kinds = ("real", "shuffled", "unrelated")
-        means = [np.mean([score(r, name, kind) for r in second]) for kind in kinds]
-        print(f"{name:<14}{means[0]:>+8.2f}{means[1]:>+10.2f}{means[2]:>+11.2f}   "
-              + ", ".join(f"{share(second, name, kind):.0%}" for kind in kinds))
-    verdict, results = apply_rule(second, choice["chosen"], choice["band"])
+    winner, rival = choice["winner"], choice["rival"]
+    table(f"CONFIRM: winner {winner}, rival {rival}, band {BAND}", second, {winner: FULL, rival: BASIC, BAND: FULL})
+    for name in (winner, BAND):
+        print(f"answer part removed in {name}: the change became {share_removed(second, name):.0%} shorter")
+    missing = "" if sum(r.get("half") == "confirm" for r in rows) == 45 else "  (not final: questions are missing)"
+    if len(second) < FEWEST:
+        print(f"RULE: CANNOT BE JUDGED, only {len(second)} usable questions" + missing)
+        return
+    results = apply_rule(second, winner, rival)
+    passed = {verdict: all(ok for *_, ok in tests) for verdict, tests in results.items()}
     print()
-    for what, mean, p, ok in results:
-        print(f"  {what}: {mean:+.2f}, p {p:.4f}  {'yes' if ok else 'no'}")
-    top = share(second, choice["chosen"], "real")
-    seen = sum(r.get("half") == "confirm" for r in rows)
-    print(f"RULE: {verdict}. The new answer is on top in {top:.0%}"
-          + (", like the paper" if top >= 0.40 and verdict != "FAIL" else ", so not \"like the paper\"")
-          + ("" if seen == 45 else "  (not final: questions are missing)"))
+    for verdict, tests in results.items():
+        for what, mean, p, ok in tests:
+            print(f"  {verdict:<18} {what}: {mean:+.2f}, p {p:.4f}  {'yes' if ok else 'no'}")
+    if not passed["WORKS"]:
+        print("RULE: FAIL" + missing)
+        return
+    inside = WINDOWS[winner][0] >= 15 and WINDOWS[winner][1] <= 36
+    say = [f"WORKS in layers {winner}",
+           "LOCATED: these layers rather than the rival's" if passed["LOCATED"] else "not shown to be special to these layers",
+           ("FITS BETTER: " + ("a narrower part of Claude's range does more than all of it" if inside
+                               else "8 layers here do more than Claude's 22")) if passed["FITS BETTER"]
+           else "not shown to be better than Claude's range",
+           "REASONS ON: works without the answer part" if passed["REASONS ON"]
+           else "may only push the answer itself"]
+    top = np.mean([r["ranges"][winner]["real"]["new on top"] for r in second])
+    print("RULE: " + "; ".join(say) + f". New answer on top in {top:.0%}: "
+          + ("like the paper" if top >= 0.40 else "do not say \"like the paper\"") + missing)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=play.MODELS, default="qwen4")
-    parser.add_argument("--prefix", action="store_true", help="a neutral text in front of every question")
+    parser.add_argument("--prefix", action="store_true", help="a neutral text in front (only if the prefix test favours it)")
     parser.add_argument("--limit", type=int, help="stop after this many counted questions of the first half")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     parser.add_argument("--tag", default="", help="extra name for the results file")

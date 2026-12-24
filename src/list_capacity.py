@@ -25,6 +25,12 @@ RULE, fixed before any run (private_notes/session_log.md, test 6). J-lens, layer
     family words are shown at least 3 times as often as the unrelated lists' control words
   - EVICTION: count at the 5th comma after the switch against the last comma before it, mean of the
     lists; "cannot be judged" if fewer than 2 words were held before the switch
+  Two controls that limit the wording, not the verdict (also settled before the run):
+  - say "eviction" only if words 1 to 20 of the family lists, which have no switch, keep at least
+    half of their comma 20 count at comma 25. Otherwise it is "ordinary forgetting"
+  - "loads as a whole" also needs unread words of the list's own family to be shown at least 3 times
+    as often as the second family's words in the switch lists before the switch (commas 10 to 20).
+    Otherwise the lens may simply like names and places in any list
 
 Every list is saved at once in results/report_tests/, with all ranks at layers 8 to 38 in a .npz
 file next to it. Run again to continue, --summary to only print the totals.
@@ -168,7 +174,31 @@ def share_shown(rows, name):
     return float(np.mean([[c / (i + 1) for i, c in enumerate(r["J-lens"]["band"]["control"])][19:39] for r in rows]))
 
 
-def summary(rows):
+def best_ranks(rows, folder):
+    """Saved J-lens ranks of each list, best layer of the band: [commas, list words then control]."""
+    ranks = []
+    for row in rows:
+        with np.load(folder / (row["id"].replace("/", "_") + ".npz")) as saved:
+            inside = (saved["layers"] >= BAND[0]) & (saved["layers"] <= BAND[1])
+            ranks.append(saved["J_lens"][inside].min(0))
+    return ranks
+
+
+def fading(family_ranks):
+    """Words 1 to 20 of lists without a switch: how many are shown at comma 20 and at comma 25."""
+    half = LENGTH // 2
+    return tuple(float(np.mean([(r[comma - 1, :half] <= TOP).sum() for r in family_ranks])) for comma in (20, 25))
+
+
+def shown_before_reading(family_ranks, switch_ranks):
+    """Commas 10 to 20: share shown of the family's unread words, and of the coming second family's."""
+    commas, half = range(9, 20), LENGTH // 2
+    own = np.mean([(r[c, c + 1:LENGTH] <= TOP).mean() for r in family_ranks for c in commas])
+    coming = np.mean([(r[c, half:LENGTH] <= TOP).mean() for r in switch_ranks for c in commas])
+    return float(own), float(coming)
+
+
+def summary(rows, folder):
     by_kind = {kind: [r for r in rows if r.get("kind") == kind] for kind in KINDS}
     shown_at = (1, 5, 10, 15, 20, 21, 25, 30, 35, 40)
     for lens_name, where in (("J-lens", "band"), ("J-lens", "one layer"), ("logit lens", "band")):
@@ -184,11 +214,20 @@ def summary(rows):
                       + "".join(f"{values[c - 1]:>6.1f}" for c in shown_at))
     if all(by_kind.values()):
         unread, never = share_shown(by_kind["family"], "unread"), share_shown(by_kind["unrelated"], "control")
-        whole = unread > 0 and unread >= 3 * never
+        family_ranks, switch_ranks = (best_ranks(by_kind[kind], folder) for kind in ("family", "switch"))
+        own, coming = shown_before_reading(family_ranks, switch_ranks)
+        whole = unread > 0 and unread >= 3 * never and own > 0 and own >= 3 * coming
         print(f"\nshown at commas 20 to 39: {unread:.1%} of the family words not read yet, {never:.1%} of the "
-              f"unrelated control words. The family loads as a whole: {'yes' if whole else 'no'}")
+              f"unrelated control words\nshown at commas 10 to 20: {own:.1%} of the list's own family not read yet, "
+              f"{coming:.1%} of another family before the switch\nThe family loads as a whole: "
+              f"{'yes' if whole else 'no'}")
         parts = apply_rule(curve(by_kind["unrelated"], "read"), curve(by_kind["unrelated"], "control"),
                            curve(by_kind["family"], "read"), curve(by_kind["switch"], "first half"))
+        at_20, at_25 = fading(family_ranks)
+        print(f"family lists without a switch: words 1 to 20 shown at comma 20: {at_20:.1f}, at comma 25: {at_25:.1f}")
+        if parts["EVICTION"] == "yes":
+            print("wording: " + ("eviction" if at_20 > 0 and at_25 >= at_20 / 2 else
+                                 "ordinary forgetting, the words also fade without a switch"))
         full = all(len(by_kind[k]) == len(v) for k, v in KINDS.items())
         print("RULE: " + ("PASS" if set(parts.values()) == {"yes"} else "not passed") + " ("
               + ", ".join(f"{k}: {v}" for k, v in parts.items()) + ")"
@@ -210,7 +249,7 @@ def main():
         preset = play.MODELS[args.model]
         session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)
         run_all(session, play.Lens(preset["pack"]), args, trials)
-    summary(trials.rows)
+    summary(trials.rows, trials.path.with_suffix(""))
 
 
 if __name__ == "__main__":
