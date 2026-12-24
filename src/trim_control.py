@@ -53,7 +53,6 @@ import numpy as np
 
 import play
 import swap_layer_scan as scan
-from english_words import WordDirections
 from experiment_tools import (answer_starts, change_sizes, logit_directions, only_from, recorded, replay, sign_flip_p,
                               span_of_words, without_words)
 from gguf_session import GGUFSession
@@ -117,6 +116,25 @@ def related_words(session, question, closest, token, answers):
 
 
 # ---- Taking a part out ----
+
+class ExactDirections:
+    """J directions of a few words, worked out exactly as in Lens.concept, but reading J once per layer.
+
+    Exactly matters: a difference of 0.0000001 in a direction grows from layer to layer, and at the end
+    log p can differ by 0.4. Then a run is no longer the same run as in the scan.
+    """
+
+    def __init__(self, lens, layers, tokens):
+        self.table = {}
+        for layer in layers:
+            across = lens.J(layer).T
+            for token in sorted(set(tokens)):
+                direction = across @ lens.unembed[token].astype(np.float32)
+                self.table[layer, token] = direction / np.linalg.norm(direction)
+
+    def concept(self, layer, token):
+        return self.table[layer, token]
+
 
 class LogitTable:
     """Logit lens directions of a few words, all words of a layer at once because that is much faster."""
@@ -182,7 +200,7 @@ def ask(session, lens, states, question, scan_row, closest):
     related = [[i for i, _ in listed] for listed in related]
 
     # --- All directions of this question, prepared together ---
-    words = WordDirections(lens, band_layers(lens), [src, dst, *answers])
+    words = ExactDirections(lens, band_layers(lens), [src, dst, *answers])
     logit = LogitTable(lens, states, answers) if states else None
 
     for name, (start, end) in RANGES.items():
