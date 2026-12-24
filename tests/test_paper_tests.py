@@ -909,6 +909,10 @@ def check_language_swap():
         assert "answer removed" not in r or size(r["answer removed"]["change"]) < size(r["change"])
     assert all(r["real"]["fits"] == ("old" if r["task"] in language_swap.STAY else "new") for r in rows[1:])
     language_swap.summary(rows)
+    made = [{"task": "hello", "old": "French", "new": "German", "answer removed": {"text": t}} for t in ("Hola", "Ciao", "Hallo", "Salut", "hm")]
+    assert language_swap.hits_on_others(made) == 2
+    beats = experiment_tools.beats_other_targets
+    assert beats(6, 16, 4, 32) and not beats(5, 16, 4, 32) and beats(1, 16, 0, 32) and not beats(0, 16, 0, 32)
 
     # --- The rule ---
     def rule(author, hello, stay, twin, moved=1.0):
@@ -924,6 +928,7 @@ def check_language_swap():
     say = lambda *numbers: survival_wording(*numbers, "it reasons")
     assert say(4, 8, 0.1).startswith("it reasons") and say(4, 8, 0.9).startswith("it reasons")
     assert say(3, 8, 0.1).startswith("mostly a direct push") and "cannot be judged" in say(3, 8, 0.3)
+    assert survival_wording(4, 8, 0.1, "it reasons", False).endswith("a favourite other answer could explain it")
     print("ok    language swap: the judge, only the question is edited, saving, the rule")
 
 
@@ -995,6 +1000,16 @@ def check_many_functions():
     assert count("normal") == 64 and count("swap") == count("answer removed") == 186 and count("shuffled") == 63
     assert all(r["gives new answer"] for r in rows if r.get("kind") == "swap")
     many_functions.summary(rows)
+    # a model that always falls back on the same answer hits its target by luck, one that follows the swap does not
+    functions = many_functions.load_functions()
+    removed = [r for r in rows if r.get("kind") == "answer removed"]
+    def beats(give):
+        answers = {f["name"]: f["answers"] for f in functions}
+        runs = [{**r, "text": " " + answers[r["function"]][give(r)]} for r in removed]
+        own = sum(many_functions.begins_with(r["text"], answers[r["function"]][r["to"]]) for r in runs)
+        return experiment_tools.beats_other_targets(own, len(runs), *many_functions.hits_on_others(runs, functions))
+    favourite = {f["name"]: f["args"][0] for f in functions}
+    assert beats(lambda r: r["to"]) and not beats(lambda r: r["from"]) and not beats(lambda r: favourite[r["function"]])
 
     # only the two questions that start with the argument get the neutral text
     long = {r["function"] for r in rows if r.get("kind") == "normal" and "\n" in r["prompt"]}
@@ -1142,32 +1157,69 @@ def check_where_it_acts():
             rows = report_tests.Trials("fake").rows
             # the scan itself, asked for the same questions, must give the same numbers
             theirs = [swap_layer_scan.ask(model, lens, questions[r["place"]], r["place"],
-                                          {"16-23": swap_layer_scan.FULL[:2] + swap_layer_scan.FULL[3:], "4-11": swap_layer_scan.BASIC},
-                                          None, False) for r in rows if "clean" in r]
+                                          {"16-23": swap_layer_scan.FULL, "4-11": swap_layer_scan.BASIC,
+                                           "28-35": swap_layer_scan.FULL, "15-36": swap_layer_scan.FULL},
+                                          swap_layer_scan.word_pools(model)["concepts"], False) for r in rows if "clean" in r]
             where_it_acts.summary(rows, theirs)
         finally:
             report_tests.ROOT = old_root
     used = swap_layer_scan.used_rows(rows, "confirm")
     assert len(used) == 4 and all(r["place"] % 2 == 1 and list(r["ranges"]) == list(where_it_acts.PLAN) for r in used)
     shared, gap = where_it_acts.compare_with_scan(used, theirs)
-    assert shared == 4 * 5 and gap < 1e-6              # normal run, three versions of 16-23, "real" of 4-11
+    assert shared == 4 * (1 + 4 + 1 + 4 + 1) and gap < 1e-6     # normal run, 16-23, 4-11, 28-35, "unrelated" of the band
     theirs[0]["clean"]["log p new"] += 1
     assert where_it_acts.compare_with_scan(used, theirs)[1] > 0.9
     assert all(0 < where_it_acts.share_of_h(r, "16-23", "real") < 2 for r in used)
+    # the trimmed unrelated swap is smaller than the whole one and pushes neither answer directly
+    push = lambda run: max(abs(x) for x in run["predicted push"].values())
+    for r in used:
+        for name in where_it_acts.WITH_NEW_WORD + ("15-36",):
+            whole, trimmed = (r["ranges"][name][v] for v in where_it_acts.NEW_WORD)
+            assert push(trimmed) < 1e-2 < push(whole)
+            assert all(trimmed["change"][l] <= size + 1e-2 for l, size in whole["change"].items())
+    assert list(used[0]["ranges"]["15-36"]) == ["unrelated", "unrelated, answer removed"]
 
     # --- The rule on made-up numbers ---
-    noise = np.random.default_rng(6).normal(size=(20, 8)) * 0.3
-    def rule(early, middle, late, late_left=0.9):
-        means = {"4-11": early, "16-23": middle, "20-27": middle, "31-38": late}
-        run = lambda x, size: {"log p new": x, "log p old": 0, "change": {"1": size}}
-        rows = [{"clean": run(0, 0), "ranges": {name: {
-            "real": run(9, 1), "answer removed": run(means.get(name, 0) + noise[i, k], late_left if name == "31-38" else 0.9),
-            "answer removed, shuffled": run(0, 0.9)} for k, name in enumerate(where_it_acts.PLAN)}} for i in range(20)]
-        return where_it_acts.apply_rule(rows)[0]
+    pick = np.random.default_rng(6)
+    def made(early=0, middle=0, late=0, late_left=0.9, middle_left=0.9, trimmed=(0, 0, 0), old_falls=False):
+        """trimmed: what the trimmed unrelated swap does early, in the middle and late."""
+        groups = [(name, {"4-11": 0, "31-38": 2}.get(name, 1)) for name in swap_layer_scan.RANGES]
+        left = (0.9, middle_left, late_left)
+        def run(x, size):
+            x += 0.3 * pick.normal()
+            return {"log p new": 0 if old_falls else x, "log p old": -x if old_falls else 0, "change": {"1": size}, "text": "hm"}
+        versions = lambda k: {"real": run(9, 1), "answer removed": run((early, middle, late)[k], left[k]),
+                              "answer removed, shuffled": run(0, left[k]), "unrelated": run(5, 1),
+                              "unrelated, answer removed": run(trimmed[k], left[k])}
+        return [{"id": str(i), "half": "confirm", "clean": {"log p new": 0, "log p old": 0},
+                 "ranges": {name: versions(k) for name, k in groups}} for i in range(20)]
+    rule = lambda *numbers, **more: where_it_acts.apply_rule(made(*numbers, **more))[0]
     assert rule(0, 3, 1).startswith("HUMP") and rule(0, 3, 1, 0.6) == "MIDDLE ACTS, and it is above EARLY; LATE cannot be judged"
     assert rule(0, 1, 3).endswith("but no hump") and rule(0, 0, 3) == "LATE STRONGER: the swap acts mostly near the output"
     assert rule(0, 2, 2) == rule(2, 2, 0) == "acts from the middle on, no hump shown" and rule(0, 0, 0) == "NOT SHOWN"
-    print("ok    where it acts: same numbers as the scan, sizes, the rule")
+    # taking the old word out does it all; only the old answer falls; the hump is not the new word's
+    only_old = "in the middle, taking the old word out acts there; the new word is not shown to"
+    assert rule(0, 3, 1, trimmed=(0, 3, 1)) == rule(0, 3, 1, old_falls=True) == only_old
+    assert rule(0, 3, 1, trimmed=(-3, 0, -2)) == "acts from the middle on, no hump shown"
+    assert rule(0, 1, 3, trimmed=(0, 0, 3)) == "acts from the middle on, no hump shown"
+    assert rule(0, 0, 0, middle_left=0.6).startswith("NOT SHOWN (cannot be judged")
+
+    # --- The scan's last line, joined with its rows ---
+    def reasons(rows):
+        ours = [{**r, "ranges": {"15-36": {v: r["ranges"]["15-36"][v] for v in where_it_acts.NEW_WORD}}} for r in rows]
+        scans = [{**r, "ranges": {"15-36": {v: r["ranges"]["15-36"][v] for v in swap_layer_scan.FULL if v != "shuffled"}}} for r in rows]
+        return where_it_acts.reasons_on(ours, scans, "15-36")
+    count, verdict, tests = reasons(made(0, 3, 0))
+    assert count == 20 and verdict.startswith("REASONS ON") and len(tests) == 3
+    assert reasons(made(0, 3, 0, trimmed=(0, 3, 0)))[1].startswith("taking the old word out")
+    assert reasons(made(0, 3, 0, old_falls=True))[1].startswith("taking the old word out")
+    assert reasons(made())[1] == "may only push the answer itself" and "cannot" in reasons(made(middle_left=0.6))[1]
+    assert reasons(made(0, 3, 0)[:14])[1].startswith("CANNOT BE JUDGED")
+
+    # --- The whole table, with enough questions for every line ---
+    rows = [{**r, "id": q["name"], "size of h": {"1": 10}} for r, q in zip(made(0, 3, 1), questions[1::2])]
+    where_it_acts.summary(rows, [{"id": "(choice)", "winner": "28-35"}] + rows)
+    print("ok    where it acts: same numbers as the scan, both controls, sizes, the rule")
 
 
 def check_two_tasks():
@@ -1331,11 +1383,13 @@ def check_english_words():
     p = english_words.grouped_p
     assert p(np.ones(20), np.arange(20)) < 0.001 and p(np.ones(20), np.arange(20) // 10) > 0.4      # 20 items, 2 groups
     pick = np.random.default_rng(4)
-    def rule(real, removed, unrelated=0, left=0.9, n=24, answers=12, bad_languages=0, unrelated_removed=0, languages=4):
+    def rule(real, removed, unrelated=0, left=0.9, n=24, answers=12, bad_languages=0, unrelated_removed=0, languages=4, only_old_falls=False):
         def made(i):
             language = english_words.BIG_LANGUAGES[i % languages]
             sign = -0.1 if i % 4 < bad_languages else 1
-            run = lambda x, size=1: {"log p new": sign * x + 0.2 * pick.normal(), "log p old": 0, "change": {"15": size}}
+            def run(x, size=1):
+                x = sign * x + 0.2 * pick.normal()
+                return {"log p new": 0 if only_old_falls else x, "log p old": -x if only_old_falls else 0, "change": {"15": size}}
             return {"english": f"word {i % answers}", "language": language, "clean": {"log p new": 0, "log p old": 0}, "versions": {
                 "real": run(real), "shuffled": run(0), "unrelated": run(unrelated), "answer removed": run(removed, left),
                 "answer removed, shuffled": run(0, left), "unrelated, answer removed": run(unrelated_removed, left)}}
@@ -1346,6 +1400,8 @@ def check_english_words():
     # taking the old word away does it all, the new word nothing
     assert rule(4, 3, unrelated_removed=3).startswith("PARTLY: SWAPS, but")
     assert rule(4, 3, unrelated_removed=3, left=0.6).endswith("cannot be judged")
+    # the old answer falls, the new one does not rise
+    assert rule(4, 3, only_old_falls=True).startswith("PARTLY: SWAPS, but")
     assert rule(4, 3, languages=2).startswith("CANNOT BE JUDGED: usable items in too few") and rule(4, 3, languages=3) == "REPLICATES"
     assert rule(4, 3, n=14).startswith("CANNOT") and rule(4, 3, answers=7).startswith("CANNOT")
     print("ok    English words: partners, third language, choice before swaps, two pairs at once, the rule")

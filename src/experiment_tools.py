@@ -287,15 +287,27 @@ def without_words(lens, changes, tokens, *more_lenses):
 MOST_REMOVED = 0.25      # above this a failure without the answer part cannot be judged
 
 
-def survival_wording(survived, successes, shorter, claim):
+def beats_other_targets(hits, runs, other_hits, other_chances):
+    """Is the swapped-in target hit at least 3 times as often as an average other target?
+
+    Without the old word a model may fall back on a favourite answer, which can be the target by luck.
+    other_chances: how many pairs of a run and another target were checked.
+    """
+    own, other = hits / max(runs, 1), other_hits / max(other_chances, 1)
+    return own > 0 and own >= 3 * other - 1e-9
+
+
+def survival_wording(survived, successes, shorter, claim, beats_others=True):
     """What may be said after the answer part was removed from the edit.
 
     survived: how many of the successes still work. shorter: by how much the change shrank (0 to 1).
+    beats_others: the answer of beats_other_targets().
     """
     if successes == 0:
         return "no successes, so nothing to say about the answer part"
     if survived >= successes / 2:
-        return f"{claim} ({survived} of {successes} successes survive without the answer part)"
+        return f"{claim} ({survived} of {successes} successes survive without the answer part)" + (
+            "" if beats_others else ", but a favourite other answer could explain it")
     counts = f"only {survived} of {successes} successes survive without the answer part"
     if shorter > MOST_REMOVED:
         return f"whether \"{claim}\" cannot be judged ({counts}, but the change became {shorter:.0%} shorter)"

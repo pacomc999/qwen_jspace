@@ -38,8 +38,9 @@ half, paired sign-flip tests:
   LOCATED      it beats the rival (real minus shuffled), p < 0.05. Only then "these layers rather
                than those"
   FITS BETTER  it beats the band (real minus shuffled), p < 0.05: 8 layers here do more than 22
-  REASONS ON   "answer removed" beats its own shuffled twin in the score, p < 0.01. Only then "the model
-               goes on from the swapped word", and not "the edit pushed the answer itself"
+  REASONS ON   "answer removed" beats its own shuffled twin in the score, p < 0.01. That alone may come
+               from taking the old word out, so whether the model goes on from the new word stays
+               open here: where_it_acts.py decides it, with the trimmed unrelated swap as control
                A failure "cannot be judged" if the change became more than 25% shorter (median)
   Fewer than 15 usable questions: CANNOT BE JUDGED.
   "Like the paper" only if the new answer becomes the top word in 40% or more.
@@ -121,6 +122,8 @@ def ask(session, lens, question, number, plan, words, use_prefix):
                 edits = swap_to(one_token(session, " " + row["unrelated word"]))
             elif version == "answer removed":
                 edits = replay(without_words(lens, changes["real"], old + new))
+            elif version == "unrelated, answer removed":        # only where_it_acts.py asks for this one
+                edits = replay(without_words(lens, changes["unrelated"], old + new))
             else:
                 twin_of = "real" if version == "shuffled" else "answer removed"
                 edits = shuffled_replay(changes[twin_of], session.n_streams, seed)
@@ -286,7 +289,8 @@ def summary(rows):
            ("FITS BETTER: " + ("a narrower part of Claude's range does more than all of it" if inside
                                else "8 layers here do more than Claude's 22")) if passed["FITS BETTER"]
            else "not shown to be better than Claude's range",
-           "REASONS ON: works without the answer part" if passed["REASONS ON"]
+           "without the answer part it beats its shuffled twin; whether through the new word is open, "
+           "see where_it_acts.py" if passed["REASONS ON"]
            else "whether it reasons on cannot be judged" if share_removed(second, winner) > MOST_REMOVED
            else "may only push the answer itself"]
     top = np.mean([r["ranges"][winner]["real"]["new on top"] for r in second])

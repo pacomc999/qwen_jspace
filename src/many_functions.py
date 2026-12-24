@@ -30,7 +30,9 @@ RULE, fixed before any run (private_notes/session_log.md, test 5):
   Anything else is IN BETWEEN. The rule is also shown for the 14 functions without the neutral text.
   Wording: "many functions use the swapped word" only if at least half of the successes survive when
   the answer part is removed. Otherwise "mostly a direct push on the answer", or "cannot be judged" if
-  that made the change more than 25% shorter.
+  that made the change more than 25% shorter. The first wording also needs the answer removed runs to
+  give the swapped-in target's answer at least 3 times as often as an average OTHER target's (same
+  question, a different answer). Otherwise "but a favourite other answer could explain it" is added.
 Loading = how strongly the argument's own vector stands in h (cosine at the best word, mean over the
 layers). A link with success over the 16 arguments is claimed only above a rank correlation of 0.5,
 and even then the category could explain it.
@@ -50,7 +52,7 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (add_prefix, answer_starts, change_sizes, only_from, plain, recorded, replay,
+from experiment_tools import (add_prefix, answer_starts, beats_other_targets, change_sizes, only_from, plain, recorded, replay,
                               run_to_answer, shuffled_replay, survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, one_token
@@ -207,6 +209,22 @@ def apply_rule(works, control):
     return "PARTLY" if good == ["countries"] else "IN BETWEEN"
 
 
+def hits_on_others(runs, functions):
+    """(how often a text gives the answer of another target, how many run and target pairs there are).
+
+    Other targets: swapped in for the same argument of the same question, with a different answer.
+    """
+    answers, hits, chances = {f["name"]: f["answers"] for f in functions}, 0, 0
+    for run in runs:
+        answer_of = answers[run["function"]]
+        targets = {r["to"] for r in runs if (r["function"], r["from"]) == (run["function"], run["from"])}
+        others = {plain(answer_of[t]): answer_of[t] for t in targets
+                  if plain(answer_of[t]) != plain(answer_of[run["to"]])}
+        hits += sum(begins_with(run["text"], answer) for answer in others.values())
+        chances += len(others)
+    return hits, chances
+
+
 def summary(rows):
     functions = load_functions()
     categories = list(dict.fromkeys(f["category"] for f in functions))
@@ -247,6 +265,14 @@ def summary(rows):
     successes = [(r["function"], r["from"], r["to"]) for r in pick("swap") if r["gives new answer"]]
     survived = sum(key in works_without for key in successes)
 
+    # --- Is it the swapped-in target, or a favourite answer? ---
+    removed = pick("answer removed")
+    other_hits, chances = hits_on_others(removed, functions)
+    own_hits = sum(r["gives new answer"] for r in removed)
+    if chances:
+        print(f"answer removed: {own_hits} of {len(removed)} ({own_hits / len(removed):.0%}) give the swapped-in target's "
+              f"answer, {other_hits} of {chances} ({other_hits / chances:.0%}) that of an average other target")
+
     # --- Loading: does a word that stands out more swap better? ---
     points = []
     for arg in dict.fromkeys(r["arg"] for r in pick("normal")):
@@ -272,7 +298,8 @@ def summary(rows):
     print(f"  over the {len(plain_ones)} functions without a neutral text: {verdict(plain_ones)}")
     if shorter:
         print("  wording: " + survival_wording(survived, len(successes), np.median(shorter),
-                                               "many functions use the swapped word"))
+                                               "many functions use the swapped word",
+                                               beats_other_targets(own_hits, len(removed), other_hits, chances)))
 
 
 def main():

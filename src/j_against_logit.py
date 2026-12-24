@@ -27,8 +27,10 @@ RULE, fixed before any run (private_notes/session_log.md, finding 48), paired si
   LOGIT MORE CAUSAL   the same the other way round
   PARTLY              only one of the two comparisons
   NO DIFFERENCE SHOWN neither
-  THROUGH THE WORD    said only if J also gains more with the answers removed, p < 0.01
+  "J's lead is not only a push on the answer"
+                      said only if J also gains more with the answers removed, p < 0.01
                       A failure there "cannot be judged" if J's change became more than 25% shorter
+                      It says nothing about the new word: J may only take the old word out better
   Opposite winners in the two comparisons read DEPENDS ON LENGTH. Fewer than 15 usable questions
   CANNOT BE JUDGED. A win holds for layers 15 to 36 only.
 
@@ -187,12 +189,17 @@ def score(row, version):
     return gap(row["versions"][version]) - gap(row["clean"])
 
 
+def moved(rows, version, side):
+    """Mean change of "log p new" or "log p old" against the normal run."""
+    return np.mean([r["versions"][version][side] - r["clean"][side] for r in rows])
+
+
 def gain(rows, kind):
     return np.array([score(r, kind) - score(r, f"{kind}, shuffled") for r in rows])
 
 
 def apply_rule(rows):
-    """(verdict, through the word?, the comparisons as (what, mean, p))."""
+    """(verdict, more than a push on the answer?, the comparisons as (what, mean, p))."""
     comparisons = [("as they are", gain(rows, "J") - gain(rows, "logit")),
                    ("at equal length", gain(rows, "J") - gain(rows, "logit, equal length")),
                    ("answers removed, equal length", gain(rows, "J, answers removed")
@@ -225,6 +232,10 @@ def summary(rows):
         top = [np.mean([r["versions"][v]["new on top"] for r in used]) for v in (kind, twin)]
         print(f"{kind:<39}{np.mean([score(r, kind) for r in used]):>+8.2f}{np.mean([score(r, twin) for r in used]):>+10.2f}"
               f"{gain(used, kind).mean():>+8.2f}{top[0]:>12.0%}{top[1]:>10.0%}{np.median([size(r, kind) for r in used]):>8.1f}")
+    print(f"\n{'change against the normal run':<39}{'log p(new)':>12}{'shuffled':>10}{'log p(old)':>12}{'shuffled':>10}")
+    for kind in KINDS:
+        cells = [moved(used, version, side) for side in ("log p new", "log p old") for version in (kind, f"{kind}, shuffled")]
+        print(f"{kind:<39}{cells[0]:>+12.2f}{cells[1]:>+10.2f}{cells[2]:>+12.2f}{cells[3]:>+10.2f}")
     print(f"\nJ and logit direction of the same word: middle cosine "
           f"{np.median([r['cosine of J and logit direction'] for r in used]):.2f}")
     shorter = np.median([1 - size(r, "J, answers removed") / size(r, "J") for r in used])
@@ -235,13 +246,13 @@ def summary(rows):
     if len(used) < FEWEST:
         print(f"RULE: CANNOT BE JUDGED, only {len(used)} usable questions" + missing)
         return
-    verdict, through_word, results = apply_rule(used)
+    verdict, not_only_push, results = apply_rule(used)
     for what, mean, p in results:
         print(f"  J gain minus logit gain, {what}: {mean:+.2f}, p {p:.4f}")
     if verdict == "J MORE CAUSAL":
-        verdict += (", THROUGH THE WORD" if through_word else
-                    ", whether through the word cannot be judged" if shorter > MOST_REMOVED else
-                    ", but perhaps through the answers' own directions")
+        verdict += ("; J's lead is not only a push on the answer" if not_only_push else
+                    "; whether J's lead is only a push on the answer cannot be judged" if shorter > MOST_REMOVED else
+                    "; J's lead may be only a push on the answer")
     print(f"RULE (layers 15 to 36): {verdict}" + missing)
 
 

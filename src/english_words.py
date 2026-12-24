@@ -33,8 +33,8 @@ sign-flip tests all items with the same English answer flip together, as they ar
   SWAPS            real beats its twin and the unrelated word, p < 0.01 each, and real minus twin is
                    above 0 in at least 3 of the 4 big languages
   THROUGH ENGLISH  answer removed beats its own twin, also in 3 of the 4 languages, and beats
-                   "unrelated, answer removed", p < 0.01 each. If it fails and the change became more
-                   than 25% shorter (median): cannot be judged
+                   "unrelated, answer removed" in the score and in log p(new) alone, p < 0.01 each.
+                   If it fails and the change became more than 25% shorter (median): cannot be judged
   REPLICATES       both. Only SWAPS: PARTLY. SWAPS not shown: FAILED
   CANNOT BE JUDGED fewer than 15 usable items, 8 different English answers, or 3 big languages with items
   "Like the paper" only if the new foreign answer is the top word in 40% or more.
@@ -323,13 +323,14 @@ def run_all(session, lens, args, trials):
 
 # ---- The rule ----
 
-def score(row, version):
-    gap = lambda run: run["log p new"] - run["log p old"]
+def score(row, version, only_new=False):
+    """Change in log p(new) - log p(old), or in log p(new) alone, against the normal run."""
+    gap = lambda run: run["log p new"] - (0 if only_new else run["log p old"])
     return gap(row["versions"][version]) - gap(row["clean"])
 
 
-def gain(rows, version="real", control="shuffled"):
-    return np.array([score(r, version) - score(r, control) for r in rows])
+def gain(rows, version="real", control="shuffled", only_new=False):
+    return np.array([score(r, version, only_new) - score(r, control, only_new) for r in rows])
 
 
 def grouped_p(differences, groups, seed=0, tries=20000):
@@ -357,8 +358,10 @@ def apply_rule(rows):
     twin, unrelated = test(gain(rows)), test(gain(rows, "real", "unrelated"))
     removed = test(gain(rows, "answer removed", "answer removed, shuffled"))
     new_word = test(gain(rows, "answer removed", "unrelated, answer removed"))
+    new_word_alone = test(gain(rows, "answer removed", "unrelated, answer removed", True))
     results = {"real beyond its twin": twin, "real beyond the unrelated word": unrelated,
-               "answer removed beyond its twin": removed, "answer removed beyond unrelated, answer removed": new_word}
+               "answer removed beyond its twin": removed, "answer removed beyond unrelated, answer removed": new_word,
+               "the same in log p(new) alone": new_word_alone}
     clear = lambda result: result[0] > 0 and result[1] < 0.01
     if len(rows) < FEWEST or len(set(answers)) < FEWEST_ANSWERS:
         verdict = "CANNOT BE JUDGED: too few usable items or different answers"
@@ -366,7 +369,7 @@ def apply_rule(rows):
         verdict = "CANNOT BE JUDGED: usable items in too few of the 4 big languages"
     elif not (clear(twin) and clear(unrelated) and twin[2] >= 3):
         verdict = "FAILED: SWAPS not shown"
-    elif clear(removed) and removed[2] >= 3 and clear(new_word):
+    elif clear(removed) and removed[2] >= 3 and clear(new_word) and clear(new_word_alone):
         verdict = "REPLICATES"
     elif shorter(rows) > MOST_REMOVED:
         verdict = "PARTLY: SWAPS; whether it is more than a push on the answer cannot be judged"

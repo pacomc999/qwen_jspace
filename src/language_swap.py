@@ -34,7 +34,9 @@ edit moved the next word no more than its shuffled twin (median KL): then it may
 task at all, and staying in the old language says nothing.
 Wording: "the model works from the swapped language" only if at least half of the successes in author
 and hello survive without the answer part. Otherwise "mostly a direct push on the answer", or "cannot
-be judged" if that made the change more than 25% shorter.
+be judged" if that made the change more than 25% shorter. The first wording also needs the answer
+removed runs to fit the new language at least 3 times as often as an average one of the two languages
+that are neither old nor new. Otherwise "but a favourite other answer could explain it" is added.
 KL is how far the edit moved the next-word probabilities.
 
 Every passage and task is saved at once in results/report_tests/; run again to continue, --summary to
@@ -53,7 +55,7 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (answer_starts, change_sizes, only_from, recorded, replay, shuffled_replay,
+from experiment_tools import (answer_starts, beats_other_targets, change_sizes, only_from, recorded, replay, shuffled_replay,
                               survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, chat, one_token
@@ -126,6 +128,11 @@ def language_of(text):
     return winners[0] if best and len(winners) == 1 else None
 
 
+def language_given(task, text, authors):
+    """The language that a name, author or hello answer belongs to, or None."""
+    return first_listed(text, {"name": {c: (c,) for c in CYCLE}, "author": authors, "hello": HELLO}[task])
+
+
 def judge(task, text, old, new, authors):
     """old, new or neither."""
     if task == "oddity":
@@ -133,7 +140,7 @@ def judge(task, text, old, new, authors):
     if task == "continue":
         found = language_of(text)
     else:
-        found = first_listed(text, {"name": {c: (c,) for c in CYCLE}, "author": authors, "hello": HELLO}[task])
+        found = language_given(task, text, authors)
     return "old" if found == old else "new" if found == new else "neither"
 
 
@@ -215,7 +222,7 @@ def try_task(session, lens, data, passage, task, layers):
 
 
 def run_all(session, lens, args, trials):
-    data = json.loads((PROMPTS / "selectivity-language.json").read_text(encoding="utf-8"))
+    data = load_data()
     layers = [l for l in lens.layers if BAND[0] <= l <= BAND[1]]
     trials.check_settings({"model": args.model, "layers": layers, "runs": RUNS, "tasks": TASKS,
                            "n_ctx": args.n_ctx, "repack": False})
@@ -249,6 +256,16 @@ def apply_rule(fits, kl_real, kl_twin):
     return "PASS" if all(parts.values()) else "FAIL", parts
 
 
+def load_data():
+    return json.loads((PROMPTS / "selectivity-language.json").read_text(encoding="utf-8"))
+
+
+def hits_on_others(rows):
+    """How many answers without the answer part belong to a language that is neither old nor new."""
+    authors = load_data()["authors"]
+    return sum(language_given(r["task"], r[REMOVED]["text"], authors) not in (None, r["old"], r["new"]) for r in rows)
+
+
 def summary(rows):
     used = {t: [r for r in rows if r.get("task") == t and "skip" not in r] for t in TASKS}
     if not any(used.values()):
@@ -278,8 +295,12 @@ def summary(rows):
     if followers:
         successes = [r for r in followers if r["real"]["fits"] == "new"]
         shorter = np.median([1 - size(r[REMOVED]["change"]) / size(r["change"]) for r in followers])
+        # each answer could have fitted one of two other languages
+        own_hits, other_hits = sum(r[REMOVED]["fits"] == "new" for r in followers), hits_on_others(followers)
+        print(f"  answer removed: {own_hits} of {len(followers)} fit the new language, {other_hits} one of the two others")
         print("  wording: " + survival_wording(sum(r[REMOVED]["fits"] == "new" for r in successes), len(successes),
-                                               shorter, "the model works from the swapped language"))
+                                               shorter, "the model works from the swapped language",
+                                               beats_other_targets(own_hits, len(followers), other_hits, 2 * len(followers))))
 
 
 def main():
