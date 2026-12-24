@@ -319,7 +319,7 @@ def check_remove_jspace():
     words, answer = rng.integers(20, VOCAB, (6, 3)), [10, 14]
     at_layer = {5: remove_jspace.Directions(lens, 5, answer)}
     changes = {}
-    out = recorded(remove_jspace.removal_edits(at_layer, {5: words}), changes)[5](h, list(range(7)))
+    out = recorded(remove_jspace.removal_edits(at_layer, {5: words}, True), changes)[5](h, list(range(7)))
     assert (out[0] == h[0]).all(), "the first word must never be edited"
     before, after = ((x @ lens.J(5).T) @ lens.unembed[answer].T for x in (h, out))
     assert np.abs(before - after).max() < 1e-4, "the lens must read the answer as strongly as before"
@@ -330,16 +330,19 @@ def check_remove_jspace():
         inside = np.linalg.lstsq(apart.T, out[p + 1] - h[p + 1], rcond=None)[1]
         assert inside.size == 0 or inside.max() < 1e-6, "changed something outside the directions"
     # the same word twice must not invent a new direction, which could touch the answer
-    twice = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1, 1]]}), {})[5](h, list(range(7)))
-    once = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1]]}), {})[5](h, list(range(7)))
+    twice = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1, 1]]}, True), {})[5](h, list(range(7)))
+    once = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1]]}, True), {})[5](h, list(range(7)))
     assert np.allclose(twice, once, atol=1e-4)
-    # words that are mostly the answer are dropped, and the next ones are taken
+    # KEPT skips words that are mostly the answer, without inventing a direction; PAPER removes them as they are
     assert at_layer[5].usable([10, 11, 12]).tolist() == [False] * 3
-    fine = [w for w in range(20, 60) if at_layer[5].usable([w])[0]]
-    assert remove_jspace.first_usable(at_layer[5], [[11, fine[0], 12, fine[1], fine[2]]], 2) == [fine[:2]]
-    # inner words only: with one row of words less, the last prompt word stays as it is
-    inner = remove_jspace.removal_edits(at_layer, {5: words[:-1]})[5](h, list(range(7)))
-    assert (inner[-1] == h[-1]).all() and np.allclose(inner[:-1], out[:-1], atol=1e-5)
+    mostly = words.copy()
+    mostly[0], mostly[1, 0] = [11, 12, 11], 12
+    kept, as_paper = (remove_jspace.removal_edits(at_layer, {5: mostly}, k)[5](h, list(range(7))) for k in (True, False))
+    assert (kept[1] == h[1]).all(), "nothing usable: nothing may change"
+    rest = remove_jspace.removal_edits(at_layer, {5: mostly[:, 1:]}, True)[5](h, list(range(7)))
+    assert np.allclose(kept[2], rest[2], atol=1e-4)
+    assert np.abs(at_layer[5].unit(mostly[1]) @ as_paper[2]).max() < 1e-4 * np.linalg.norm(h[2])
+    assert (as_paper[0] == h[0]).all() and not np.allclose(as_paper[1], h[1])
     # --- The shuffled twin: same size per word and stream, no longer the same direction ---
     twin = shuffled_replay(changes, STREAMS, seed=1)[5](h, list(range(7))) - h
     size = lambda x: np.linalg.norm(x.reshape(7, STREAMS, WIDTH), axis=2)
@@ -351,114 +354,93 @@ def check_remove_jspace():
     paris, spaced = model.tokenize("Paris")[0], model.tokenize(" Paris")[0]
     state = np.stack([np.linalg.pinv(lens.J(5)) @ (50 * lens.unembed[t]) for t in (paris, paris, spaced)])
     clean = {5: state[1:].astype(np.float32)}
-    gone = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[spaced])[5]
+    gone = remove_jspace.words_to_remove(model, lens, clean, [5], 10, keep=[spaced])[5]
     assert gone.shape == (2, 10) and not set(gone.ravel().tolist()) & {paris, spaced}
-    mine = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7])
+    mine = remove_jspace.words_to_remove(model, lens, clean, [5], 10, keep=[7])
     assert paris in mine[5][0]
-    others = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7], leave_out=mine)[5]
-    assert others.shape == (2, 10) and not any(set(a) & set(b) for a, b in zip(mine[5].tolist(), others.tolist()))
-    # was a word removed, in any spelling?
+    # was a word removed, in any spelling, before the last prompt word?
     found = remove_jspace.hidden_word_removed(model, at_layer, mine, "Paris")
-    assert found["layers"] == [5] and 0 < found["direction left without the answer"] <= 1
-    assert remove_jspace.hidden_word_removed(model, at_layer, mine, "Rome")["layers"] == []
+    assert found["layers"] == {"PAPER": [5], "KEPT": [5]} and 0 < found["direction left without the answer"] <= 1
+    assert remove_jspace.hidden_word_removed(model, at_layer, {5: mine[5][1:]}, "Paris")["layers"]["PAPER"] == []
+    is_answer = {5: remove_jspace.Directions(lens, 5, [paris, spaced])}
+    assert remove_jspace.hidden_word_removed(model, is_answer, mine, "Paris")["layers"] == {"PAPER": [5], "KEPT": []}
 
-    # --- The main score, and the question that lends its words ---
+    # --- The main score ---
     first = remove_jspace.first_word_right
     assert first("\n\nFour legs", "4", True) and first(' "Paris', "Paris", True) and first(" Tallah", "Tallahassee", True)
     assert not first(" P", "Paris", True) and first(" F.", "F", True) and not first(" the Paris", "Paris", True)
-    lenders = [{"name": n, "prompt": " ".join(["word"] * size), "hidden": h, "answer": a} for n, size, h, a in
-               (("short", 4, "Peru", "Lima"), ("long", 9, "Cuba", "Havana"), ("same", 12, "France", "Lyon"), ("too", 12, "Gaul", "Paris"))]
-    ours = {"hidden": "France", "answer": "Paris"}
-    assert remove_jspace.pick_lender(model, ours, lenders, 8, 0)["name"] == "long"
-    assert remove_jspace.pick_lender(model, ours, lenders, 11, 0)["name"] == "long"        # none is long enough
-    given_back = remove_jspace.lender_states(model, lenders[0], [5], 7)[5]
-    own = model.run(lenders[0]["prompt"]).residuals[5]
-    assert np.array_equal(given_back, own[[1, 1, 1, 1, 2]]), "same distance from the end, else its first edited place"
 
     # --- Start to end with a model that needs the hidden word for two-step questions only ---
-    prompts = remove_jspace.load_prompts()
-    assert not any(i["name"].startswith("first_letter") for i in prompts["one-step"])
-    answers = {i["prompt"]: (kind, i["answer"]) for kind, items in prompts.items() if kind != "text" for i in items}
-    copied = [remove_jspace.with_answer(i) for i in prompts["two-step"]]
-    assert copied[2]["prompt"].startswith("The answer is French.\nFact")
-    answers |= {i["prompt"]: ("one-step", i["answer"]) for i in copied}         # the answer can be copied
-    broken = prompts["two-step"][1]["name"]                                     # one twin goes wrong
-    answers[copied[1]["prompt"]] = ("one-step", "nonsense")
-    class Lending(ThinkingModel):
-        """A question read only to lend its words (no new words asked) thinks of something else."""
-        def run(self, prompt, max_new_tokens=0, *more, **named):
-            out = super().run(prompt, max_new_tokens, *more, **named)
-            if not max_new_tokens:
-                out.residuals[20][self.place] = np.random.default_rng(len(prompt)).normal(size=WIDTH * STREAMS)
-            return out
-    model = Lending(lens, answers)
+    items = remove_jspace.load_items()
+    by_kind = lambda name: [i for i in items if i["kind"] == name]
+    counted = by_kind("capital")[:9] + by_kind("calling code")[:9] + by_kind("founder")[:4]
+    normal_rows = [{"id": i["name"], "log p answer": -n} for n, i in enumerate(items)]
+    normal_rows.append({"id": "(counted)", "names": [i["name"] for i in counted]})
+    chosen = remove_jspace.questions(items, normal_rows, False)
+    assert {i["name"] for i in chosen} == {i["name"] for i in counted} and chosen != counted
+    assert chosen == remove_jspace.questions(items, normal_rows, False), "always the same order"
+    nearest = remove_jspace.questions(items, normal_rows, True)
+    assert len(nearest) == len(items) - len(counted) and not {i["name"] for i in nearest} & {i["name"] for i in counted}
+
+    answers = {i["prompt"]: ("two-step", i["answer"]) for i in items}
+    copied = {i["name"]: remove_jspace.with_answer(i)["prompt"] for i in items}
+    assert copied[items[0]["name"]] == f"The answer is {items[0]['answer']}.\n{items[0]['prompt']}"
+    answers |= {copied[i["name"]]: ("one-step", i["answer"]) for i in items}    # the answer can be copied
+    broken = chosen[1]["name"]                                                  # one twin goes wrong
+    answers[copied[broken]] = ("one-step", "nonsense")
+    answers[nearest[0]["prompt"]] = ("one-step", "nonsense")                    # wrong without an edit
+    model = ThinkingModel(lens, answers)
     model.place = -2                                                            # an inner word holds the hidden word
-    scan_rows = [{"id": i["name"], "prompt": i["prompt"], "clean": {}} for i in prompts["two-step"][:40]]
     # with 8 numbers per stream, several answer spellings would fill nearly the whole space. So all
     # answers share one direction, at a right angle to the hidden word's direction at layer 20
     hidden_side = lens.J(20) @ lens.J(20).T @ lens.unembed[model.hidden]
     one = np.random.default_rng(4).normal(size=WIDTH)
     one -= hidden_side * (one @ hidden_side) / (hidden_side @ hidden_side)
-    for items in prompts.values():
-        for i in items:
-            if i["answer"]:
-                lens.unembed[answer_starts(model, i["answer"])] = one / np.linalg.norm(one)
-    args = Namespace(model="qwen4", top=3, n_ctx=128, limit=8)
-    old_root, old_strengths = report_tests.ROOT, remove_jspace.STRENGTHS
-    remove_jspace.STRENGTHS = {"heavy": (18, 22), "light": (18, 19)}            # the hidden word sits at layer 20
+    for i in items:
+        lens.unembed[answer_starts(model, i["answer"])] = one / np.linalg.norm(one)
+    settings = lambda limit: Namespace(model="qwen4", top=3, n_ctx=128, limit=limit)
+    old_root, old_layers, old_wanted = report_tests.ROOT, remove_jspace.LAYERS, remove_jspace.WANTED
+    remove_jspace.LAYERS, remove_jspace.WANTED = (18, 22), {"two-step": 10, "text": 4}  # the hidden word sits at layer 20
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
-            remove_jspace.run_all(model, lens, args, report_tests.Trials("fake"), scan_rows)
+            remove_jspace.run_all(model, lens, settings(None), report_tests.Trials("fake"), normal_rows)
             rows = report_tests.Trials("fake").rows
-            kinds = {k: [r for r in rows if r.get("kind") == k and "skip" not in r] for k in remove_jspace.KINDS}
-            assert [len(kinds[k]) for k in remove_jspace.KINDS] == [8, 8, 8, 8]
+            kinds = {k: [r for r in rows if r.get("kind") == k and "skip" not in r] for k in remove_jspace.RUNS}
+            assert [len(kinds[k]) for k in remove_jspace.RUNS] == [10, 10, 4]
             assert [r["id"] for r in rows if "skip" in r] == [f"two-step/{broken}"]
             two, right = kinds["two-step"], remove_jspace.is_right
+            assert max(sum(r["question kind"] == k for r in two) for k in ("capital", "calling code", "founder")) <= 4
             assert any(r["prompt"].endswith(" ") for r in two), "digits: the space must join the prompt"
-            assert not any(right(r, "real heavy") for r in two) and all(right(r, "real light") for r in two)
-            # 3 borrowed directions out of only 8 often hit the hidden word too, the real edit always does
-            assert sum(right(r, "borrowed heavy") for r in two) >= 2
-            hidden_of = {i["name"]: (i["hidden"], i["answer"]) for i in prompts["two-step"]}
-            assert all(not set(hidden_of[r["borrowed from"]]) & {r["hidden word"], r["answer"]} for r in two)
-            assert not any(right(r, "with last word heavy") for r in two)
-            assert all(right(r, "real heavy") for k in ("one-step", "answer given") for r in kinds[k])
-            for r in two:       # real and shuffled changes are equally large at every layer
-                assert list(r["real light"]["change"]) == ["18", "19"] and len(r["real heavy"]["change"]) == 5
-                for strength in ("heavy", "light"):
-                    twin = r[f"shuffled {strength}"]["change"]
-                    assert all(abs(r[f"real {strength}"]["change"][l] - v) < 0.01 for l, v in twin.items())
-                assert max(r[e]["share along the answer"] for e in ("real heavy", "borrowed heavy")) < 1e-4
-            remove_jspace.run_all(None, lens, args, report_tests.Trials("fake"), scan_rows)    # all done: no model needed
+            assert not any(right(r, "PAPER") or right(r, "KEPT") for r in two)
+            assert all(right(r, "PAPER, shuffled") for r in two)
+            assert all(right(r, "PAPER") and right(r, "KEPT") for r in kinds["answer given"])
+            for r in two:       # the edit and its shuffled twin are equally large at every layer
+                assert len(r["PAPER"]["change"]) == 5 and r["KEPT"]["share along the answer"] < 1e-4
+                assert all(abs(r["PAPER"]["change"][l] - v) < 0.01 for l, v in r["PAPER, shuffled"]["change"].items())
+            assert max(r["PAPER"]["share along the answer"] for r in two) > 0.01, "PAPER does not protect the answer"
+            remove_jspace.run_all(None, lens, settings(None), report_tests.Trials("fake"), normal_rows)  # all done
             remove_jspace.summary(rows)
+            # a quick try: questions that do not count, also when they are wrong without an edit
+            remove_jspace.run_all(model, lens, settings(2), report_tests.Trials("try"), normal_rows)
+            rows = report_tests.Trials("try").rows
+            assert [r["id"] for r in rows if r.get("kind") == "two-step"] == [f"two-step/{i['name']}" for i in nearest[:2]]
+            assert [bool(r["wrong without an edit"]) for r in rows if r.get("kind") == "two-step"] == [True, False]
+            remove_jspace.summary(rows, True)
         finally:
-            report_tests.ROOT, remove_jspace.STRENGTHS = old_root, old_strengths
+            report_tests.ROOT, remove_jspace.LAYERS, remove_jspace.WANTED = old_root, old_layers, old_wanted
 
-    # --- The rule: how many of 30 are still right ---
-    yes = lambda n: np.arange(30) < n
-    def rule(two, control, given, two_second=None, given_second=None):
-        runs = lambda real, other: {**{f"real {s}": yes(real) for s in ("heavy", "light")},
-                                    **{c: yes(other) for controls in remove_jspace.CONTROLS.values() for c in controls}}
-        verdicts = {remove_jspace.apply_rule(s, runs(two, control), runs(given, 30),
-                                             runs(two if two_second is None else two_second, 30),
-                                             runs(given if given_second is None else given_second, 30))
-                    for s in ("heavy", "light")}
-        assert len(verdicts) == 1
-        return verdicts.pop()
-    assert rule(6, 28, 27) == "PASS" and rule(6, 28, 27, 27, 29) == "PARTLY"
-    assert rule(10, 28, 12) == "GENERAL DAMAGE" and rule(3, 28, 5) == "TOO STRONG TO TELL"
-    assert rule(6, 10, 27) == "FAIL"          # controls hurt nearly as much
-    assert rule(25, 30, 30) == "FAIL"         # hardly any effect
-    say = remove_jspace.in_words
-    # the two kinds of FAIL: nothing broke, or it broke together with something else
-    yes_no = lambda borrowed, shuffled: {"real heavy": yes(6), "borrowed heavy": yes(borrowed), "shuffled heavy": yes(shuffled)}
-    named = lambda borrowed, shuffled, given: remove_jspace.not_beaten("heavy", yes_no(borrowed, shuffled), {"real heavy": yes(given)})
-    assert named(10, 28, 27) == ["borrowed"] and named(28, 9, 27) == ["shuffled"] and named(28, 28, 8) == ["answer given"]
-    assert say("FAIL", 0.1, False, True, named(10, 28, 27)) == "FAIL: two step answers broke, but not clearly more than borrowed"
-    assert say("FAIL", 0.1, False, False, ["borrowed"]).startswith("CANNOT BE JUDGED")
-    assert say("FAIL", 0.9, False, False, ["borrowed"]).endswith("did not break two step answers")
-    assert say("FAIL", 0.4, False).startswith("CANNOT BE JUDGED") and say("FAIL", 0.5, True).startswith("FAIL: removing these")
-    assert say("PASS", 0.2, True) == "PASS; the word control was a smaller cut" and say("PASS", 0.9, False) == "PASS"
+    # --- The rule: how many of n are still right ---
+    def rule(paper, twin, given, text, kept, n=40):
+        yes = lambda right: np.arange(n) < right
+        return remove_jspace.apply_rule({"PAPER": yes(paper), "PAPER, shuffled": yes(twin), "KEPT": yes(kept)},
+                                        {"PAPER": yes(given), "KEPT": yes(n)}, {"PAPER": np.arange(20) < text})
+    assert rule(10, 38, 36, 18, 20).endswith("REPLICATED") and rule(10, 38, 36, 18, 25).endswith("REPLICATED")
+    assert "PARTLY" in rule(10, 38, 36, 18, 26) and "PARTLY" in rule(10, 38, 36, 18, 40)
+    assert "less than 40 points" in rule(25, 40, 40, 20, 0) and "REPLICATED" in rule(24, 40, 40, 20, 24)
+    assert "shuffled twin" in rule(10, 19, 36, 18, 10) and "GENERAL DAMAGE" in rule(10, 38, 19, 18, 10)
+    assert rule(10, 38, 36, 9, 10) == "FINDING 21 FAILED: text breaks as well"
+    assert rule(18, 20, 20, 20, 0, n=20).startswith("CANNOT BE JUDGED") and "REPLICATED" in rule(2, 20, 20, 20, 2, n=20)
     print("ok    removing the J-space: the edit, its twin, the answer's score, pairs, saving, resuming, the rule")
 
 
