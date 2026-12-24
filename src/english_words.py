@@ -14,7 +14,7 @@ the authors' data as well. Left out: old and new answer start with the same toke
 starts like its foreign one, or a swap word stands in the prompt.
 
 STEP 1  normal runs of all items. An item is usable if the model's top next word starts the right foreign
-        answer. We also note at which layer the English and the foreign answer first enter the lens's
+        answer and the written text agrees with it (one is the beginning of the other). We also note at which layer the English and the foreign answer first enter the lens's
         10 top words (last prompt word). Then it is decided which items count: those with a partner of
         the same kind (month for month), or all if fewer than 15 of those are usable
 STEP 2  the swaps: layers 15 to 36, double strength, prompt only, never the first token. Versions:
@@ -22,6 +22,8 @@ STEP 2  the swaps: layers 15 to 36, double strength, prompt only, never the firs
     shuffled                       its shuffled twin
     unrelated                      swapped to an English word that has nothing to do with the item
     answer removed                 the change without its part along both FOREIGN answers, and its twin
+    unrelated, answer removed      the same for the unrelated change. It also takes the old English word
+                                   away, so it shows what that alone does
     third language                 the same two words in a third language, where the set has them
     third language, equal length   its change made as long as the English one in every layer
 Score = change in log p(new foreign answer) - log p(old foreign answer).
@@ -30,10 +32,11 @@ RULE, fixed before any run (private_notes/session_log.md, "Finding 12, English w
 sign-flip tests all items with the same English answer flip together, as they are not independent:
   SWAPS            real beats its twin and the unrelated word, p < 0.01 each, and real minus twin is
                    above 0 in at least 3 of the 4 big languages
-  THROUGH ENGLISH  answer removed beats its own twin, p < 0.01, also in 3 of the 4 languages. If it
-                   fails and the change became more than 25% shorter (median): cannot be judged
+  THROUGH ENGLISH  answer removed beats its own twin, also in 3 of the 4 languages, and beats
+                   "unrelated, answer removed", p < 0.01 each. If it fails and the change became more
+                   than 25% shorter (median): cannot be judged
   REPLICATES       both. Only SWAPS: PARTLY. SWAPS not shown: FAILED
-  CANNOT BE JUDGED fewer than 15 usable items or 8 different English answers
+  CANNOT BE JUDGED fewer than 15 usable items, 8 different English answers, or 3 big languages with items
   "Like the paper" only if the new foreign answer is the top word in 40% or more.
 Beside it, no verdict: is English special? Only if the English swap beats the third language at equal
 length (p < 0.01, 15 items or more) may we say "through English". Otherwise "through an idea that
@@ -65,7 +68,7 @@ from report_tests import ROOT, Trials, one_token
 from swap_layer_scan import unrelated_word
 
 BAND, SCALE, NEW_WORDS, GROUP = (15, 36), 2, 5, 20
-FEWEST, FEWEST_ANSWERS = 15, 8
+FEWEST, FEWEST_ANSWERS, FEWEST_LANGUAGES = 15, 8, 3
 SAME_LANGUAGE = {"español": "Spanish", "português": "Portuguese", "français": "French"}
 BIG_LANGUAGES = ("Spanish", "French", "German", "Portuguese")
 # the paper's example: the opposite of small, in Chinese
@@ -133,6 +136,12 @@ def with_partners(session, items):
 
 # ---- Step 1: normal runs ----
 
+def agrees(text, answer):
+    """Is one the beginning of the other? The text may be cut in the middle of a long word."""
+    text, answer = (t.strip(" \n\"'“”„«»").lower() for t in (text, answer))
+    return bool(text) and (text.startswith(answer) or answer.startswith(text))
+
+
 def first_layer(ids, layers, tokens):
     """First layer at which one of these words is among the lens's top words, or None."""
     found = np.isin(ids, list(tokens)).any(axis=1)
@@ -150,7 +159,7 @@ def normal_runs(session, lens, chosen, trials):
             prompt, run = run_to_answer(session, item["prompt"], NEW_WORDS)
             rows.append({"id": f"normal {item['name']}", **item, "prompt": prompt,
                          "clean": measured(session, run, new, old),
-                         "usable": int(np.argmax(run.first_logits)) in old})
+                         "usable": int(np.argmax(run.first_logits)) in old and agrees(run.text, item["answer"])})
             states.append(np.stack([run.residuals[l][-1] for l in layers]))
         states = np.stack(states)                                             # [items, layers, width of h]
         readout = np.stack([states[:, i] @ lens.J(l).T for i, l in enumerate(layers)], axis=1)
@@ -229,6 +238,7 @@ def swap_item(session, lens, item, layers, pool):
     run("unrelated", swap(src, unrelated))
     run("answer removed", replay(without_words(words, changes["real"], old + new)))
     run("answer removed, shuffled", shuffled_replay(changes["answer removed"], session.n_streams, seed))
+    run("unrelated, answer removed", replay(without_words(words, changes["unrelated"], old + new)))
     if third:
         run("third language", swap(*third))
         run("third language, equal length", replay(equal_length(changes["third language"], changes["real"])))
@@ -346,14 +356,17 @@ def apply_rule(rows):
 
     twin, unrelated = test(gain(rows)), test(gain(rows, "real", "unrelated"))
     removed = test(gain(rows, "answer removed", "answer removed, shuffled"))
+    new_word = test(gain(rows, "answer removed", "unrelated, answer removed"))
     results = {"real beyond its twin": twin, "real beyond the unrelated word": unrelated,
-               "answer removed beyond its twin": removed}
+               "answer removed beyond its twin": removed, "answer removed beyond unrelated, answer removed": new_word}
     clear = lambda result: result[0] > 0 and result[1] < 0.01
     if len(rows) < FEWEST or len(set(answers)) < FEWEST_ANSWERS:
         verdict = "CANNOT BE JUDGED: too few usable items or different answers"
+    elif len(set(language) & set(BIG_LANGUAGES)) < FEWEST_LANGUAGES:
+        verdict = "CANNOT BE JUDGED: usable items in too few of the 4 big languages"
     elif not (clear(twin) and clear(unrelated) and twin[2] >= 3):
         verdict = "FAILED: SWAPS not shown"
-    elif clear(removed) and removed[2] >= 3:
+    elif clear(removed) and removed[2] >= 3 and clear(new_word):
         verdict = "REPLICATES"
     elif shorter(rows) > MOST_REMOVED:
         verdict = "PARTLY: SWAPS; whether it is more than a push on the answer cannot be judged"
@@ -401,11 +414,13 @@ def summary(rows):
     print("counted: " + ("partners of the same kind only" if choice["only partners of the same kind"] else "all usable items")
           + f"; {len(used)} of {len(choice['names'])} done, {len({r['english'] for r in used})} different English answers")
 
-    print(f"\n{'version':<31}{'items':>6}{'score':>8}{'new on top':>12}{'says new answer':>17}{'says new English word':>23}")
+    moved = lambda group, version, side: np.mean([r["versions"][version][side] - r["clean"][side] for r in group])
+    print(f"\n{'version':<31}{'items':>6}{'score':>8}{'log p(new)':>12}{'log p(old)':>12}{'new on top':>12}{'says new answer':>17}{'says new English word':>23}")
     for version in dict.fromkeys(v for r in used for v in r["versions"]):
         group = [r for r in used if version in r["versions"]]
         share = lambda what: np.mean([says(r["versions"][version]["text"], r[what]) for r in group])
         print(f"{version:<31}{len(group):>6}{np.mean([score(r, version) for r in group]):>+8.2f}"
+              f"{moved(group, version, 'log p new'):>+12.2f}{moved(group, version, 'log p old'):>+12.2f}"
               f"{np.mean([r['versions'][version]['new on top'] for r in group]):>12.0%}"
               f"{share('new answer'):>17.0%}{share('new english'):>23.0%}")
     print("\nmean per language: real beyond its twin / answer removed beyond its twin")

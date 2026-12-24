@@ -1247,6 +1247,7 @@ class ForeignModel(ThinkingModel):
         super().__init__(lens, {})
         self.items = english_words.with_partners(self, english_words.load_items())
         self.wrong = wrong                         # items it gets wrong without an edit
+        self.ending = '". And'                     # what it writes after the answer
 
     def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
         assert not (edits and edit_new_tokens), "edits must stay on the prompt"
@@ -1267,7 +1268,7 @@ class ForeignModel(ThinkingModel):
         scores[self.tokenize(item["new answer"])[0]] = 20 - 5 + self.lens.J(20) @ states[20][-1] @ (dst - src) / 2 + 5 * (src @ src - src @ dst)
         if item["name"] in self.wrong:
             scores[self.tokenize("nonsense")[0]] = 99
-        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, text=" text")
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, text=item["answer"] + self.ending)
 
 
 def check_english_words():
@@ -1283,6 +1284,11 @@ def check_english_words():
     out = english_words.pairs_swap(words, [(1, 2), (3, 4)], [20], {20: h}, 1)[20](h, list(range(5)))
     amounts = np.linalg.pinv(np.stack([lens.concept(20, t) for t in (1, 2, 3, 4)], axis=1))
     assert np.allclose((out @ amounts.T)[1:], (h @ amounts.T)[1:, [1, 0, 3, 2]], atol=1e-3) and (out[0] == h[0]).all()
+
+    # --- The written text must agree with the answer ---
+    agrees = english_words.agrees
+    assert agrees(' Leise". Das', "leise") and agrees("dernie", "dernier") and agrees("黄色", "黄")
+    assert not agrees(" lei der", "leise") and not agrees(' "', "leise") and not agrees("", "leise")
 
     # --- Start to end: few usable items of the same kind, then many ---
     old_root = report_tests.ROOT
@@ -1325,18 +1331,22 @@ def check_english_words():
     p = english_words.grouped_p
     assert p(np.ones(20), np.arange(20)) < 0.001 and p(np.ones(20), np.arange(20) // 10) > 0.4      # 20 items, 2 groups
     pick = np.random.default_rng(4)
-    def rule(real, removed, unrelated=0, left=0.9, n=24, answers=12, bad_languages=0):
+    def rule(real, removed, unrelated=0, left=0.9, n=24, answers=12, bad_languages=0, unrelated_removed=0, languages=4):
         def made(i):
-            language = english_words.BIG_LANGUAGES[i % 4]
+            language = english_words.BIG_LANGUAGES[i % languages]
             sign = -0.1 if i % 4 < bad_languages else 1
             run = lambda x, size=1: {"log p new": sign * x + 0.2 * pick.normal(), "log p old": 0, "change": {"15": size}}
             return {"english": f"word {i % answers}", "language": language, "clean": {"log p new": 0, "log p old": 0}, "versions": {
                 "real": run(real), "shuffled": run(0), "unrelated": run(unrelated), "answer removed": run(removed, left),
-                "answer removed, shuffled": run(0, left)}}
+                "answer removed, shuffled": run(0, left), "unrelated, answer removed": run(unrelated_removed, left)}}
         return english_words.apply_rule([made(i) for i in range(n)])[0]
     assert rule(4, 3) == "REPLICATES" and rule(4, 0).startswith("PARTLY: SWAPS, but")
     assert rule(4, 0, left=0.6).endswith("cannot be judged") and rule(4, 3, unrelated=4).startswith("FAILED")
     assert rule(4, 3, bad_languages=2).startswith("FAILED") and rule(4, 3, bad_languages=1) == "REPLICATES"
+    # taking the old word away does it all, the new word nothing
+    assert rule(4, 3, unrelated_removed=3).startswith("PARTLY: SWAPS, but")
+    assert rule(4, 3, unrelated_removed=3, left=0.6).endswith("cannot be judged")
+    assert rule(4, 3, languages=2).startswith("CANNOT BE JUDGED: usable items in too few") and rule(4, 3, languages=3) == "REPLICATES"
     assert rule(4, 3, n=14).startswith("CANNOT") and rule(4, 3, answers=7).startswith("CANNOT")
     print("ok    English words: partners, third language, choice before swaps, two pairs at once, the rule")
 
