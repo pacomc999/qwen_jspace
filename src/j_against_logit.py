@@ -49,7 +49,7 @@ import numpy as np
 
 import play
 from experiment_tools import (MOST_REMOVED, answer_starts, change_sizes, logit_directions, only_from,
-                              recorded, replay, run_to_answer, shuffled_replay, sign_flip_p, without_words)
+                              recorded, replay, run_to_answer, shorter_text, shuffled_replay, sign_flip_p, without_words)
 from gguf_session import GGUFSession
 from prefix_test import load_questions, measured
 from report_tests import Trials, one_token
@@ -239,7 +239,7 @@ def summary(rows):
     print(f"\nJ and logit direction of the same word: middle cosine "
           f"{np.median([r['cosine of J and logit direction'] for r in used]):.2f}")
     shorter = np.median([1 - size(r, "J, answers removed") / size(r, "J") for r in used])
-    print(f"answers removed: J's change became {shorter:.0%} shorter")
+    print(f"answers removed: J's change became {shorter_text(shorter)}")
     print(f"length of the logit change as a share of J's, before scaling: "
           f"{np.median([size(r, 'logit') / size(r, 'J') for r in used]):.2f}")
     missing = "" if len(used) + len(skips) == 45 else "  (not final: questions are missing)"

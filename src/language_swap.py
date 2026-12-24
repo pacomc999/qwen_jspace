@@ -55,7 +55,7 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (answer_starts, beats_other_targets, change_sizes, only_from, recorded, replay, shuffled_replay,
+from experiment_tools import (answer_starts, beats_other_targets, change_sizes, only_from, recorded, replay, shorter_text, shuffled_replay,
                               survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, chat, one_token
@@ -298,6 +298,7 @@ def summary(rows):
         # each answer could have fitted one of two other languages
         own_hits, other_hits = sum(r[REMOVED]["fits"] == "new" for r in followers), hits_on_others(followers)
         print(f"  answer removed: {own_hits} of {len(followers)} fit the new language, {other_hits} one of the two others")
+        print(f"  answer removed: the change became {shorter_text(shorter)}")
         print("  wording: " + survival_wording(sum(r[REMOVED]["fits"] == "new" for r in successes), len(successes),
                                                shorter, "the model works from the swapped language",
                                                beats_other_targets(own_hits, len(followers), other_hits, 2 * len(followers))))

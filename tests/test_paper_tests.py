@@ -29,6 +29,7 @@ import report_tests  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
+import trim_control  # noqa: E402
 import two_tasks  # noqa: E402
 import where_it_acts  # noqa: E402
 import workspace_layers  # noqa: E402
@@ -1407,6 +1408,93 @@ def check_english_words():
     print("ok    English words: partners, third language, choice before swaps, two pairs at once, the rule")
 
 
+def check_trim_control():
+    """With a wider made-up lens: in the small one the answers' directions fill the whole space."""
+    global WIDTH
+    old_width, old_root, WIDTH = WIDTH, report_tests.ROOT, 160
+    try:
+        pick = np.random.default_rng(12)
+        lens = FakeLens()
+        lens.matrices = pick.normal(size=(40, WIDTH, WIDTH * STREAMS)).astype(np.float32)
+        words = pick.normal(size=(VOCAB, WIDTH))
+        lens.unembed = (words / np.linalg.norm(words, axis=1, keepdims=True)).astype(np.float32)
+        lens.eps, lens.mixer = 1e-6, {"norm": np.ones((STREAMS, WIDTH)), "down": pick.normal(size=(5, STREAMS * WIDTH)) * 0.1,
+                                      "up": pick.normal(size=(STREAMS * WIDTH, 5)) * 0.1}
+        questions = prefix_test.load_questions()
+
+        class Model(SwapModel):
+            def run(self, prompt, *more, **named):
+                if isinstance(prompt, str):
+                    return super().run(prompt, *more, **named)
+                return Namespace(residuals={l: np.random.default_rng(l).normal(size=(len(prompt), WIDTH * STREAMS))
+                                            .astype(np.float32) for l in range(40)})     # a WikiText prompt
+
+        model = Model(lens, questions, 1.0)
+        letters = "abcdefghij"
+        for i in range(300):                    # words to choose from: " qaaaa", " qaaab", ...
+            model.tokenize(" q" + "".join(letters[i // 10 ** k % 10] for k in (2, 1, 0)) + "x")
+
+        # --- Closest words: the same as working out every direction, and none that looks like our own ---
+        question = questions[1]
+        src = model.tokenize(" " + question["intermediate"])[0]
+        found = trim_control.closest_words(model, lens, [src])[src]
+        assert all(trim_control.WORD.fullmatch(model.piece(i)) for i, _ in found)
+        assert found[0][0] == src and abs(found[0][1] - 1) < 1e-4
+        for i, cosine in found[1:20]:
+            assert abs(lens.concept(24, i) @ lens.concept(24, src) - cosine) < 1e-4
+        assert [c for _, c in found] == sorted((c for _, c in found), reverse=True)
+        same = trim_control.shares_start
+        assert same(" Italian", {"italy"}) and same(" cats", {"cat"}) and not same(" Italian", {"france"})
+
+        # --- Removing a related part: same length as A, the answer part whole ---
+        answers, related = [1, 2, 3], [list(range(100, 160)), list(range(200, 260))]
+        change = {l: pick.normal(size=(5, WIDTH * STREAMS)).astype(np.float32) for l in (20, 21)}
+        lengths = {20: 5.0, 21: 1e3}            # 21: far more than there is, so all words and a longer part
+        out, notes = trim_control.without_related(lens, lens, change, lengths, related, answers)
+        for l in change:
+            base = experiment_tools.span_of_words([lens], l, answers)
+            assert np.allclose(change[l] @ base, out[l] @ base, atol=1e-3), "the answer part must stay whole"
+            assert abs(np.linalg.norm(change[l] - out[l]) / lengths[l] - 1) < 1e-4
+        assert notes["20"][0] == 20 and notes["20"][1] < 1 and notes["21"][0] == 60 and notes["21"][1] > 1
+
+        # --- Start to end, beside rows made by the scan itself ---
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT = Path(folder)
+            plan = {"15-36": swap_layer_scan.FULL, "28-35": swap_layer_scan.FULL}
+            pool = swap_layer_scan.word_pools(model)["concepts"]
+            scan_rows = [swap_layer_scan.ask(model, lens, q, n, plan, pool, False) for n, q in enumerate(questions) if n % 2]
+            assert len(scan_rows) == 45
+            for limit in (2, 17):               # stopped and continued
+                args = Namespace(model="qwen4", limit=limit, n_ctx=128)
+                trim_control.run_all(model, lens, args, report_tests.Trials("fake"), scan_rows)
+            rows = report_tests.Trials("fake").rows
+            trim_control.summary(rows, scan_rows)
+        used = [r for r in rows if "ranges" in r and "clean" in r]
+        assert len(used) == 17
+        shared, gap = where_it_acts.compare_with_scan(used, scan_rows)
+        assert shared == 17 * 5 and gap < 1e-3
+        for r in used:
+            for name, runs in r["ranges"].items():
+                a, b = (np.array(list(runs[v]["taken out"].values())) for v in (trim_control.A, trim_control.R))
+                assert np.allclose(a, b, atol=0.01) and "logit removed" in runs
+                assert max(runs["real"]["taken out"].values()) == 0
+            for listed in r["related words"].values():
+                assert len(listed) == 60 and not any(same(w, {x.lower() for x in r["related words"]}) for w, _ in listed)
+    finally:
+        WIDTH, report_tests.ROOT = old_width, old_root
+
+    # --- The rule on made-up numbers ---
+    noise = np.random.default_rng(3).normal(size=(4, 20)) * 0.3
+    rule = lambda real, a, r, l, n=20: trim_control.judge(*(m + x[:n] for m, x in zip((real, a, r, l), noise)))[:2]
+    assert rule(6, 1, 5, 5) == ("TRIMMING IS SPECIFIC", "THROUGH LATER LAYERS")
+    assert rule(6, 1, 2, 1) == ("TRIMMING ITSELF HURTS", "DIRECT PUSH")
+    assert rule(6, 1, 3.5, 3.5) == ("open", "open") and rule(6, 5, 5, 5) == ("open", "open")
+    assert rule(6, 1, 5, 5, n=14)[0].startswith("CANNOT") and rule(-1, 1, 5, 5)[0].startswith("CANNOT")
+    assert trim_control.judge(*(np.full(20, x) for x in (6.0, 1.0, 5.0)))[1].startswith("left out")
+    assert abs(experiment_tools.taken_out(0.02) - 0.199) < 1e-3
+    print("ok    trim control: closest words, equal lengths, answer part whole, same as the scan, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1430,6 +1518,7 @@ def main():
     check_where_it_acts()
     check_two_tasks()
     check_english_words()
+    check_trim_control()
     print("PASS")
 
 

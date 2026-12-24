@@ -264,6 +264,16 @@ def replay(changes):
     return {layer: make_edit(change) for layer, change in changes.items()}
 
 
+def span_of_words(lenses, layer, tokens):
+    """Everything the directions of some words can build together, as an orthonormal base [width, n].
+
+    Spellings overlap (" Paris", "Paris"), so we need the whole space they span, not one by one.
+    """
+    directions = np.stack([each.concept(layer, t) for each in lenses for t in tokens], axis=1).astype(np.float64)
+    base, strength, _ = np.linalg.svd(directions, full_matrices=False)
+    return base[:, strength > 1e-6 * strength[0]].astype(np.float32)
+
+
 def without_words(lens, changes, tokens, *more_lenses):
     """A recorded change without its part along the lens directions of some words, e.g. the answers.
 
@@ -275,16 +285,25 @@ def without_words(lens, changes, tokens, *more_lenses):
     """
     trimmed = {}
     for layer, change in changes.items():
-        directions = np.stack([each.concept(layer, t) for each in (lens, *more_lenses) for t in tokens],
-                              axis=1).astype(np.float64)
-        # spellings overlap (" Paris", "Paris"), so remove the whole space they span
-        base, strength, _ = np.linalg.svd(directions, full_matrices=False)
-        base = base[:, strength > 1e-6 * strength[0]].astype(np.float32)
+        base = span_of_words((lens, *more_lenses), layer, tokens)
         trimmed[layer] = change - (change @ base) @ base.T
     return trimmed
 
 
 MOST_REMOVED = 0.25      # above this a failure without the answer part cannot be judged
+
+
+def taken_out(shorter):
+    """Length of the part taken out as a share of the change, from how much shorter the change became.
+
+    The part and the rest stand at right angles, so part^2 + rest^2 = whole^2 (Pythagoras).
+    """
+    return float(np.sqrt(max(0.0, 1 - (1 - shorter) ** 2)))
+
+
+def shorter_text(shorter):
+    """"2% shorter" alone sounds like nothing, but that part is 20% as long as the change."""
+    return f"{shorter:.0%} shorter (the part taken out is {taken_out(shorter):.0%} as long as the change)"
 
 
 def beats_other_targets(hits, runs, other_hits, other_chances):
@@ -310,7 +329,7 @@ def survival_wording(survived, successes, shorter, claim, beats_others=True):
             "" if beats_others else ", but a favourite other answer could explain it")
     counts = f"only {survived} of {successes} successes survive without the answer part"
     if shorter > MOST_REMOVED:
-        return f"whether \"{claim}\" cannot be judged ({counts}, but the change became {shorter:.0%} shorter)"
+        return f"whether \"{claim}\" cannot be judged ({counts}, but the change became {shorter_text(shorter)})"
     return f"mostly a direct push on the answer ({counts})"
 
 

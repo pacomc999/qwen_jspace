@@ -58,7 +58,7 @@ import numpy as np
 
 import play
 from experiment_tools import (MOST_REMOVED, answer_starts, change_sizes, holds_word, only_from, predicted_push,
-                              push_directions, recorded, replay, run_to_answer, shuffled_replay,
+                              push_directions, recorded, replay, run_to_answer, shorter_text, shuffled_replay,
                               top_words_and_kurtosis, without_words)
 from gguf_session import GGUFSession
 from j_against_logit import equal_length
@@ -431,7 +431,7 @@ def summary(rows):
         group = [r for r in used if r["language"] == language]
         print(f"  {language:<12}{len(group):>3} items {gain(group).mean():>+8.2f} / "
               f"{gain(group, 'answer removed', 'answer removed, shuffled').mean():+.2f}")
-    print(f"without the answers the change became {shorter(used):.0%} shorter; median overlap of swap and answer "
+    print(f"without the answers the change became {shorter_text(shorter(used))}; median overlap of swap and answer "
           f"directions {np.median([r['overlap'] for r in used]):.2f}")
 
     # --- The rule ---

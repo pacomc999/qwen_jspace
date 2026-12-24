@@ -53,7 +53,7 @@ import numpy as np
 
 import play
 import swap_layer_scan as scan
-from experiment_tools import MOST_REMOVED, sign_flip_p
+from experiment_tools import MOST_REMOVED, sign_flip_p, taken_out
 from gguf_session import GGUFSession
 from list_capacity import word_pools
 from prefix_test import load_questions
@@ -222,19 +222,20 @@ def summary(rows, scan_rows):
           f"check against the scan: {shared} shared runs, largest difference in log p {gap:.4f} "
           + ("(the same)" if gap < 0.01 else "(NOT the same: find out why before using these numbers)"))
 
-    print(f"\n{'':<9}{'real':>8}{'removed':>9}{'twin':>8}{'W':>8}{'shorter':>9}{'share of h':>12}{'W per 1% of h':>15}"
+    print("\ntaken out = how long the part taken out is as a share of the change")
+    print(f"{'':<9}{'real':>8}{'removed':>9}{'twin':>8}{'W':>8}{'shorter':>9}{'taken out':>11}{'share of h':>12}{'W per 1% of h':>15}"
           "   replies with new answer / only the swapped-in word: real, removed")
     for name in scan.WINDOWS:
         means = [np.mean([scan.score(r, name, v) for r in used]) for v in VERSIONS]
         w, share = effect(used, [name]), np.array([share_of_h(r, name) for r in used])
         words = ["{} / {}".format(*scan.replies(used, name, v)) for v in VERSIONS[:2]]
         print(f"{name:<9}{means[0]:>+8.2f}{means[1]:>+9.2f}{means[2]:>+8.2f}{w.mean():>+8.2f}"
-              f"{shorter(used, name):>9.0%}{np.median(share):>12.1%}"
+              f"{shorter(used, name):>9.0%}{taken_out(shorter(used, name)):>11.0%}{np.median(share):>12.1%}"
               f"{np.mean(w / np.maximum(100 * share, 1e-9)):>+15.2f}   {words[0]}, {words[1]}")
 
     # --- The second control: the old word out, an unrelated word in, no answer part ---
     print("\nunrelated, answer removed (W2 = answer removed minus this one)")
-    print(f"{'':<9}{'score':>8}{'log p(new)':>12}{'W2':>8}{'W2 in log p(new)':>18}{'shorter':>9}{'share of h':>12}")
+    print(f"{'':<9}{'score':>8}{'log p(new)':>12}{'W2':>8}{'W2 in log p(new)':>18}{'shorter':>9}{'taken out':>11}{'share of h':>12}")
     for name in PLAN:
         if TRIMMED not in PLAN[name]:
             continue
@@ -242,6 +243,7 @@ def summary(rows, scan_rows):
         has_both = "answer removed" in PLAN[name]           # for the band they are below, with the scan's runs
         w2 = [f"{effect(used, [name], TRIMMED, only_new).mean():+.2f}" if has_both else "-" for only_new in (False, True)]
         print(f"{name:<9}{score:>+8.2f}{new:>+12.2f}{w2[0]:>8}{w2[1]:>18}{shorter(used, name, *NEW_WORD):>9.0%}"
+              f"{taken_out(shorter(used, name, *NEW_WORD)):>11.0%}"
               f"{np.median([share_of_h(r, name, TRIMMED) for r in used]):>12.1%}")
 
     # --- The rule ---

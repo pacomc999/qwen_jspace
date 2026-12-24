@@ -53,7 +53,7 @@ import numpy as np
 
 import play
 from experiment_tools import (add_prefix, answer_starts, beats_other_targets, change_sizes, only_from, plain, recorded, replay,
-                              run_to_answer, shuffled_replay, survival_wording, without_words)
+                              run_to_answer, shorter_text, shuffled_replay, survival_wording, without_words)
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, one_token
 
@@ -260,7 +260,7 @@ def summary(rows):
     whole = {(r["function"], r["from"], r["to"]): size(r) for r in pick("swap")}
     shorter = [1 - size(r) / whole[r["function"], r["from"], r["to"]] for r in pick("answer removed")]
     if shorter:
-        print(f"\nanswer removed: the change became {np.median(shorter):.0%} shorter")
+        print(f"\nanswer removed: the change became {shorter_text(np.median(shorter))}")
     works_without = {(r["function"], r["from"], r["to"]) for r in pick("answer removed") if r["gives new answer"]}
     successes = [(r["function"], r["from"], r["to"]) for r in pick("swap") if r["gives new answer"]]
     survived = sum(key in works_without for key in successes)

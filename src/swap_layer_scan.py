@@ -60,7 +60,8 @@ import numpy as np
 
 import play
 from experiment_tools import (MOST_REMOVED, add_prefix, answer_starts, change_sizes, holds_word, only_from, plain,
-                              predicted_push, push_directions, recorded, replay, run_to_answer, shuffled_replay, sign_flip_p, without_words)
+                              predicted_push, push_directions, recorded, replay, run_to_answer, shorter_text, shuffled_replay, sign_flip_p,
+                              without_words)
 from gguf_session import GGUFSession
 from list_capacity import word_pools
 from prefix_test import check_prefixes, load_questions, measured
@@ -265,7 +266,7 @@ def summary(rows):
     winner, rival = choice["winner"], choice["rival"]
     table(f"CONFIRM: winner {winner}, rival {rival}, band {BAND}", second, {winner: FULL, rival: BASIC, BAND: FULL})
     for name in (winner, BAND):
-        print(f"answer part removed in {name}: the change became {share_removed(second, name):.0%} shorter, "
+        print(f"answer part removed in {name}: the change became {shorter_text(share_removed(second, name))}, "
               f"{share_left(second, name):.0%} of the effect is left")
         for version in ("real", "answer removed"):
             answered, only_word = replies(second, name, version)
