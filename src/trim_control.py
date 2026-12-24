@@ -29,11 +29,15 @@ E = score minus the score of the real swap's shuffled twin (taken from the scan'
 
 RULE, fixed before any run of it (private_notes/session_log.md, "Trim control"), per range:
   TRIMMING IS SPECIFIC   R keeps at least two thirds of E(real) and beats A (paired sign-flip, p < 0.01)
-  TRIMMING ITSELF HURTS  R keeps half of E(real) or less. Then no "answer removed" result of any test
-                         may count against reasoning
-  DIRECT PUSH            L keeps half of E(real) or less
+  TRIMMING ITSELF HURTS  R keeps half of E(real) or less: "a cut of this length into the word itself
+                         hurts as well, so the answer removed tests cannot tell the answer from the
+                         word". Then no "answer removed" result of any test may count against reasoning
+                         (many related words are the swap word itself in another language)
+  DIRECT PUSH            L keeps half of E(real) or less. If L's part is longer than A's (median), we add
+                         "but it cut more than the answer part did"
   THROUGH LATER LAYERS   L keeps at least two thirds of E(real) and beats A (p < 0.01)
   Otherwise open. Fewer than 15 questions: CANNOT BE JUDGED.
+"Swap left" in the table: how much of the swap's change is left along its own direction, 100% for real.
 The normal run, real and A must match the scan's rows within 0.01.
 
 Every question is saved at once in results/report_tests/; run again to continue, --summary to
@@ -63,6 +67,8 @@ A, R, L = "answer removed", "related removed", "logit removed"
 RELATED_LAYER, FEWEST_WORDS, MOST_WORDS, STEP = 24, 20, 60, 10
 CANDIDATES = 500                        # closest words looked at per swap word, before leaving words out
 WORD = re.compile(r" [^\W\d_]{3,}")     # a space, then 3 letters or more
+HURTS = ("TRIMMING ITSELF HURTS: a cut of this length into the word itself hurts as well, so the answer "
+         "removed tests cannot tell the answer from the word")
 PROMPTS_FOR_LOGIT, LEAST_AGREEMENT = 8, 0.9
 
 
@@ -153,6 +159,12 @@ def without_related(lens, words, changes, taken_out, related, answers):
     return trimmed, notes
 
 
+def swap_left(trimmed, real):
+    """How much of the real change is left along its own direction, over all layers (1 = all of it)."""
+    along = sum(float((trimmed[l] * real[l]).sum(dtype=np.float64)) for l in real)
+    return along / sum(float((real[l] ** 2).sum(dtype=np.float64)) for l in real)
+
+
 # ---- One question ----
 
 def ask(session, lens, states, question, scan_row, closest):
@@ -180,7 +192,8 @@ def ask(session, lens, states, question, scan_row, closest):
             """Run one version and save it. changes: what it adds to h (filled in for the real swap)."""
             result = session.run(prompt, scan.NEW_WORDS, edits=edits, edit_new_tokens=False)
             out[version] = {**measured(session, result, new, old), "change": change_sizes(changes),
-                            "taken out": change_sizes({l: real[l] - changes[l] for l in changes})}
+                            "taken out": change_sizes({l: real[l] - changes[l] for l in changes}),
+                            "swap left": round(swap_left(changes, real), 4)}
 
         swap = play.swap_edits(words, src, dst, list(range(start, end + 1)), clean.residuals, scan.SCALE)
         run("real", recorded(only_from(swap, 1), real), real)
@@ -263,8 +276,9 @@ def effect(rows, scan_rows, name, version):
     return np.array([scan.score(r, name, version) - twins[r["id"]] for r in rows])
 
 
-def judge(real, a, r, l=None):
-    """(what the related part says, what the logit part says, {version: (share kept, lead over A, p)})."""
+def judge(real, a, r, l=None, l_cut_more=False):
+    """l_cut_more: was L's part longer than A's?
+    Returns (what the related part says, what the logit part says, {version: (share kept, lead over A, p)})."""
     if len(real) < scan.FEWEST:
         return "CANNOT BE JUDGED: too few questions", "CANNOT BE JUDGED: too few questions", {}
     if real.mean() <= 0:
@@ -278,14 +292,23 @@ def judge(real, a, r, l=None):
             return bad
         return good if kept >= 2 / 3 and lead > 0 and p < 0.01 else "open"
 
-    return (verdict(R, "TRIMMING IS SPECIFIC", "TRIMMING ITSELF HURTS"),
-            verdict(L, "THROUGH LATER LAYERS", "DIRECT PUSH") if l is not None
+    return (verdict(R, "TRIMMING IS SPECIFIC", HURTS),
+            verdict(L, "THROUGH LATER LAYERS",
+                    "DIRECT PUSH" + (", but it cut more than the answer part did" if l_cut_more else "")) if l is not None
             else "left out: the logit directions were not settled", numbers)
 
 
 def length(row, name, version, what):
     """Length of the whole change, or of the part taken out, over all layers."""
     return float(np.linalg.norm(list(row["ranges"][name][version][what].values())))
+
+
+def show_questions(rows, e, a_parts):
+    """E of every version per question, the questions with the longest answer part first."""
+    print("  E per question, sorted by the length of A's part (as a share of the change)")
+    print(f"  {'':<36}{'A part':>7}" + "".join(f"{v:>17}" for v in e))
+    for i in np.argsort(a_parts)[::-1]:
+        print(f"  {rows[i]['id']:<36}{a_parts[i]:>7.0%}" + "".join(f"{x[i]:>+17.2f}" for x in e.values()))
 
 
 def summary(rows, scan_rows):
@@ -297,25 +320,30 @@ def summary(rows, scan_rows):
           + ("(the same)" if gap < 0.01 else "(NOT the same: find out why before using these numbers)"))
     missing = "" if len(used) == len(scan.used_rows(scan_rows, "confirm")) else "  (not final: questions are missing)"
 
+    parts = lambda name, v: [length(r, name, v, "taken out") / length(r, name, "real", "change") for r in used]
+
     for name in RANGES:
         versions = [v for v in ("real", A, R, L) if all(v in r["ranges"][name] for r in used)]
         e = {v: effect(used, scan_rows, name, v) for v in versions}
         print(f"\nlayers {name}\n{'version':<17}{'E':>8}{'kept':>7}{'log p(new)':>12}{'log p(old)':>12}{'new on top':>12}"
-              f"{'part taken out / change':>25}")
+              f"{'part taken out / change':>25}{'swap left':>11}")
         share = lambda v: f"{e[v].mean() / e['real'].mean():.0%}" if e["real"].mean() > 0 else "-"
         for v in versions:
             new = np.mean([scan.score(r, name, v, True) for r in used])
             old = new - np.mean([scan.score(r, name, v) for r in used])
-            part = np.median([length(r, name, v, "taken out") / length(r, name, "real", "change") for r in used])
+            part, left = np.median(parts(name, v)), np.median([r["ranges"][name][v]["swap left"] for r in used])
             top = np.mean([r["ranges"][name][v]["new on top"] for r in used])
-            print(f"{v:<17}{e[v].mean():>+8.2f}{share(v):>7}{new:>+12.2f}{old:>+12.2f}{top:>12.0%}{part:>25.0%}")
+            print(f"{v:<17}{e[v].mean():>+8.2f}{share(v):>7}{new:>+12.2f}{old:>+12.2f}{top:>12.0%}{part:>25.0%}{left:>11.0%}")
         notes = [x for r in used for x in r["ranges"][name][R]["words and factor"].values()]
         print(f"related part: more than {FEWEST_WORDS} words per swap word in {sum(n > FEWEST_WORDS for n, _ in notes)} of "
               f"{len(notes)} layers, made longer in {sum(f > 1.0001 for _, f in notes)} (at most x{max(f for _, f in notes):.2f})")
 
-        trimming, push, numbers = judge(*(e.get(v) for v in ("real", A, R, L)))
+        trimming, push, numbers = judge(*(e.get(v) for v in ("real", A, R, L)),
+                                         L in versions and np.median(parts(name, L)) > np.median(parts(name, A)))
         for v, (kept, lead, p) in numbers.items():
             print(f"  {v}: keeps {kept:.0%} of the swap's effect; beyond 'answer removed' {lead:+.2f}, p {p:.4f}")
+        if name == scan.BAND:
+            show_questions(used, e, parts(name, A))
         side = "RULE" if name == scan.BAND else "beside it"
         print(f"{side} ({name}): related part: {trimming}; logit part: {push}" + missing)
 

@@ -1477,7 +1477,11 @@ def check_trim_control():
             for name, runs in r["ranges"].items():
                 a, b = (np.array(list(runs[v]["taken out"].values())) for v in (trim_control.A, trim_control.R))
                 assert np.allclose(a, b, atol=0.01) and "logit removed" in runs
-                assert max(runs["real"]["taken out"].values()) == 0
+                assert max(runs["real"]["taken out"].values()) == 0 and runs["real"]["swap left"] == 1
+                for v in (trim_control.A, trim_control.L):      # a part at right angles: left = 1 - share squared
+                    share = trim_control.length(r, name, v, "taken out") / trim_control.length(r, name, "real", "change")
+                    assert abs(runs[v]["swap left"] - (1 - share ** 2)) < 1e-3
+                assert runs[trim_control.R]["swap left"] <= runs[trim_control.A]["swap left"] + 1e-3    # R cuts at least as deep
             for listed in r["related words"].values():
                 assert len(listed) == 60 and not any(same(w, {x.lower() for x in r["related words"]}) for w, _ in listed)
     finally:
@@ -1487,7 +1491,8 @@ def check_trim_control():
     noise = np.random.default_rng(3).normal(size=(4, 20)) * 0.3
     rule = lambda real, a, r, l, n=20: trim_control.judge(*(m + x[:n] for m, x in zip((real, a, r, l), noise)))[:2]
     assert rule(6, 1, 5, 5) == ("TRIMMING IS SPECIFIC", "THROUGH LATER LAYERS")
-    assert rule(6, 1, 2, 1) == ("TRIMMING ITSELF HURTS", "DIRECT PUSH")
+    assert rule(6, 1, 2, 1) == (trim_control.HURTS, "DIRECT PUSH")
+    assert trim_control.judge(*(np.full(20, x) for x in (6.0, 1.0, 5.0, 1.0)), True)[1].endswith("than the answer part did")
     assert rule(6, 1, 3.5, 3.5) == ("open", "open") and rule(6, 5, 5, 5) == ("open", "open")
     assert rule(6, 1, 5, 5, n=14)[0].startswith("CANNOT") and rule(-1, 1, 5, 5)[0].startswith("CANNOT")
     assert trim_control.judge(*(np.full(20, x) for x in (6.0, 1.0, 5.0)))[1].startswith("left out")
