@@ -15,6 +15,10 @@ added up.
 
 Double strength everywhere (single strength barely acts on Qwen 4).
 
+Saved beside the score, for no verdict: "predicted push", the lens's own reading of the change at the
+last prompt word (new answer minus old answer, per layer). It is what a direct push on the answer
+would give. The summary also counts replies with the new answer, and those with only the swapped-in word.
+
 CHOOSE    8 windows of 8 layers, each real and shuffled (the real edit's recorded change with its
           numbers shuffled). Highest mean of real minus shuffled wins. The band 15 to 36 is not in
           the choice: it edits 22 layers and could win just by pushing more.
@@ -54,8 +58,8 @@ from functools import lru_cache
 import numpy as np
 
 import play
-from experiment_tools import (MOST_REMOVED, add_prefix, answer_starts, change_sizes, only_from, plain,
-                              recorded, replay, run_to_answer, shuffled_replay, sign_flip_p, without_words)
+from experiment_tools import (MOST_REMOVED, add_prefix, answer_starts, change_sizes, holds_word, only_from, plain,
+                              predicted_push, push_directions, recorded, replay, run_to_answer, shuffled_replay, sign_flip_p, without_words)
 from gguf_session import GGUFSession
 from list_capacity import word_pools
 from prefix_test import check_prefixes, load_questions, measured
@@ -64,7 +68,7 @@ from report_tests import Trials, one_token
 WINDOWS = {f"{start}-{start + 7}": (start, start + 7) for start in (4, 8, 12, 16, 20, 24, 28, 31)}
 BAND = "15-36"
 RANGES = {**WINDOWS, BAND: (15, 36)}
-SCALE, NEW_WORDS, FEWEST = 2, 3, 15
+SCALE, NEW_WORDS, FEWEST = 2, 5, 15
 BASIC = ("real", "shuffled")
 FULL = BASIC + ("unrelated", "answer removed", "answer removed, shuffled")
 
@@ -99,6 +103,8 @@ def ask(session, lens, question, number, plan, words, use_prefix):
     seed = zlib.crc32(question["name"].encode())        # one shuffle per question, for all ranges
     if any("unrelated" in versions for versions in plan.values()):
         row["unrelated word"] = unrelated_word(session, question, words, seed)
+    edited = sorted({l for name in plan for l in range(RANGES[name][0], RANGES[name][1] + 1)})
+    directions = push_directions(lens, edited, new, old)
     for name, versions in plan.items():
         layers = list(range(RANGES[name][0], RANGES[name][1] + 1))
         changes = {version: {} for version in versions}
@@ -119,7 +125,8 @@ def ask(session, lens, question, number, plan, words, use_prefix):
                 twin_of = "real" if version == "shuffled" else "answer removed"
                 edits = shuffled_replay(changes[twin_of], session.n_streams, seed)
             run = session.run(prompt, NEW_WORDS, edits=recorded(edits, changes[version]), edit_new_tokens=False)
-            out[version] = {**measured(session, run, new, old), "change": change_sizes(changes[version])}
+            out[version] = {**measured(session, run, new, old), "change": change_sizes(changes[version]),
+                            "predicted push": predicted_push(directions, changes[version])}
         row["ranges"][name] = out
     return row
 
@@ -157,6 +164,18 @@ def share_left(rows, name):
     """How much of the swap's effect is left without the answer part, twins taken off."""
     whole = gain(rows, name).mean()
     return gain(rows, name, "answer removed", "answer removed, shuffled").mean() / whole if whole > 0 else float("nan")
+
+
+def replies(rows, name, version):
+    """(replies that hold the new answer, replies that hold only the swapped-in word)."""
+    questions = {q["name"]: q for q in load_questions()}
+    answered, only_word = 0, 0
+    for row in rows:
+        question, text = questions[row["id"]], row["ranges"][name][version]["text"]
+        right = holds_word(text, question["swap_answer"])
+        answered += right
+        only_word += not right and holds_word(text, question["swap_to"])
+    return answered, only_word
 
 
 def apply_rule(rows, winner, rival):
@@ -245,6 +264,9 @@ def summary(rows):
     for name in (winner, BAND):
         print(f"answer part removed in {name}: the change became {share_removed(second, name):.0%} shorter, "
               f"{share_left(second, name):.0%} of the effect is left")
+        for version in ("real", "answer removed"):
+            answered, only_word = replies(second, name, version)
+            print(f"  {version}: {answered} of {len(second)} replies hold the new answer, {only_word} only the swapped-in word")
     missing = "" if sum(r.get("half") == "confirm" for r in rows) == 45 else "  (not final: questions are missing)"
     if len(second) < FEWEST:
         print(f"RULE: CANNOT BE JUDGED, only {len(second)} usable questions" + missing)

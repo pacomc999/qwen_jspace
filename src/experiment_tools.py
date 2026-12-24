@@ -4,6 +4,7 @@ Reading many lens rows is slow because the word matrix is huge (248,320 words). 
 helpers take ALL rows of a prompt at once and walk through the words in small slices.
 """
 
+import re
 from math import comb
 
 import numpy as np
@@ -299,6 +300,33 @@ def survival_wording(survived, successes, shorter, claim):
     if shorter > MOST_REMOVED:
         return f"whether \"{claim}\" cannot be judged ({counts}, but the change became {shorter:.0%} shorter)"
     return f"mostly a direct push on the answer ({counts})"
+
+
+def push_directions(lens, layers, new, old):
+    """Per layer the direction of h along which the J-lens favours the new answer over the old one.
+
+    Mean score of the new answer's first tokens minus that of the old answer's, before any softmax.
+    """
+    word = (lens.unembed[list(new)].astype(np.float32).mean(0)
+            - lens.unembed[list(old)].astype(np.float32).mean(0))
+    if lens.gamma is not None:
+        word = lens.gamma * word
+    return {layer: word @ lens.J(layer) for layer in layers}
+
+
+def predicted_push(directions, changes):
+    """What the lens alone expects of a recorded change at the LAST prompt word, per layer.
+
+    If this explains an edit's effect, the edit may simply push the answer word itself.
+    """
+    return {str(layer): round(float(change[-1] @ directions[layer]), 4) for layer, change in changes.items()}
+
+
+def holds_word(text, word):
+    """Is this word (or these words) in the text? Capitals and '4' or 'four' make no difference."""
+    split = lambda t: [plain(w) for w in re.findall(r"\w+", t)]
+    found, wanted = split(text), split(word)
+    return any(found[i:i + len(wanted)] == wanted for i in range(len(found) - len(wanted) + 1))
 
 
 def change_sizes(changes):
