@@ -16,6 +16,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import language_swap  # noqa: E402
 import active_words  # noqa: E402
+import experiment_tools  # noqa: E402
+import four_streams  # noqa: E402
 import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
 import many_functions  # noqa: E402
@@ -26,6 +28,7 @@ import report_tests  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
+import where_it_acts  # noqa: E402
 import workspace_layers  # noqa: E402
 from experiment_tools import (answer_starts, final_rows, log_probability, logit_directions, plain, recorded,  # noqa: E402
                               replay, shuffled_replay, token_ranks, top_words_and_kurtosis,
@@ -301,71 +304,113 @@ def check_remove_jspace():
 
     lens = FakeLens()
     lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
-    # --- After the edit nothing is left along the removed directions, and the rest is untouched ---
+    lens.unembed[[11, 12]] = lens.unembed[[10, 10]]             # 11: exactly the answer again
+    lens.unembed[12] += 0.3 * lens.unembed[13]                  # 12: nearly the answer, like " skies" for " sky"
+    lens.unembed[12] /= np.linalg.norm(lens.unembed[12])
+
+    # --- The edit empties the words' directions but never touches the answer's score ---
     h = rng.normal(size=(7, WIDTH * STREAMS)).astype(np.float32)
-    words = rng.integers(0, VOCAB, (1, 6, 3))
+    words, answer = rng.integers(20, VOCAB, (6, 3)), [10, 14]
+    at_layer = {5: remove_jspace.Directions(lens, 5, answer)}
     changes = {}
-    edits = recorded(remove_jspace.removal_edits(lens, [5], words), changes)
-    out = edits[5](h, list(range(7)))
+    out = recorded(remove_jspace.removal_edits(at_layer, {5: words}), changes)[5](h, list(range(7)))
     assert (out[0] == h[0]).all(), "the first word must never be edited"
+    before, after = ((x @ lens.J(5).T) @ lens.unembed[answer].T for x in (h, out))
+    assert np.abs(before - after).max() < 1e-4, "the lens must read the answer as strongly as before"
+    assert remove_jspace.answer_moved(at_layer, changes) < 1e-5
     for p in range(6):
-        directions = lens.unembed[words[0, p]] @ lens.J(5)
-        assert np.abs(directions @ out[p + 1]).max() < 1e-4 * np.linalg.norm(directions) * np.linalg.norm(h[p + 1])
-        inside = np.linalg.lstsq(directions.T, out[p + 1] - h[p + 1], rcond=None)[1]
+        apart = at_layer[5].apart(words[p])
+        assert np.abs(apart @ out[p + 1]).max() < 1e-4 * np.linalg.norm(h[p + 1])
+        inside = np.linalg.lstsq(apart.T, out[p + 1] - h[p + 1], rcond=None)[1]
         assert inside.size == 0 or inside.max() < 1e-6, "changed something outside the directions"
+    # the same word twice must not invent a new direction, which could touch the answer
+    twice = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1, 1]]}), {})[5](h, list(range(7)))
+    once = recorded(remove_jspace.removal_edits(at_layer, {5: words[:, [0, 1]]}), {})[5](h, list(range(7)))
+    assert np.allclose(twice, once, atol=1e-4)
+    # words that are mostly the answer are dropped, and the next ones are taken
+    assert at_layer[5].usable([10, 11, 12]).tolist() == [False] * 3
+    fine = [w for w in range(20, 60) if at_layer[5].usable([w])[0]]
+    assert remove_jspace.first_usable(at_layer[5], [[11, fine[0], 12, fine[1], fine[2]]], 2) == [fine[:2]]
+    drawn = remove_jspace.random_words(lens, at_layer, 6, 3, seed=1)[5]
+    assert drawn.shape == (6, 3) and at_layer[5].usable(drawn.ravel()).all()
     # --- The shuffled twin: same size per word and stream, no longer the same direction ---
     twin = shuffled_replay(changes, STREAMS, seed=1)[5](h, list(range(7))) - h
     size = lambda x: np.linalg.norm(x.reshape(7, STREAMS, WIDTH), axis=2)
     assert np.allclose(size(twin), size(changes[5]), atol=1e-4) and not np.allclose(twin, changes[5], atol=1e-2)
     assert (twin[0] == 0).all()
 
-    # --- Another spelling of the answer is never removed, however high the lens ranks it ---
+    # --- Another spelling of the answer is never chosen, however high the lens ranks it ---
     model = ThinkingModel(lens, {})
     paris, spaced = model.tokenize("Paris")[0], model.tokenize(" Paris")[0]
     state = np.stack([np.linalg.pinv(lens.J(5)) @ (50 * lens.unembed[t]) for t in (paris, paris, spaced)])
     clean = Namespace(prompt_tokens=[1, 2, 3], residuals={5: state.astype(np.float32)})
-    gone = remove_jspace.words_to_remove(model, lens, clean, [5], 10, keep=[spaced])
-    assert gone.shape == (1, 2, 10) and not set(gone.ravel().tolist()) & {paris, spaced}
-    assert paris in remove_jspace.words_to_remove(model, lens, clean, [5], 10, keep=[7])[0, 0]
+    gone = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[spaced])[5]
+    assert gone.shape == (2, 10) and not set(gone.ravel().tolist()) & {paris, spaced}
+    assert paris in remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7])[5][0]
 
     # --- Start to end with a model that needs the hidden word for two-step questions only ---
     prompts = remove_jspace.load_prompts()
     assert not any(i["name"].startswith("first_letter") for i in prompts["one-step"])
     answers = {i["prompt"]: (kind, i["answer"]) for kind, items in prompts.items() if kind != "text" for i in items}
-    args = Namespace(model="qwen4", band=(18, 22), top=3, n_ctx=128, limit=8)
-    old_root = report_tests.ROOT
+    copied = [remove_jspace.with_answer(i) for i in prompts["two-step"]]
+    assert copied[2]["prompt"].startswith("The answer is French.\nFact")
+    answers |= {i["prompt"]: ("one-step", i["answer"]) for i in copied}         # the answer can be copied
+    broken = prompts["two-step"][1]["name"]                                     # one twin goes wrong
+    answers[copied[1]["prompt"]] = ("one-step", "nonsense")
+    model = ThinkingModel(lens, answers)
+    # with 8 numbers per stream, several answer spellings would fill nearly the whole space. So all
+    # answers share one direction, at a right angle to the hidden word's direction at layer 20
+    hidden_side = lens.J(20) @ lens.J(20).T @ lens.unembed[model.hidden]
+    one = np.random.default_rng(4).normal(size=WIDTH)
+    one -= hidden_side * (one @ hidden_side) / (hidden_side @ hidden_side)
+    for items in prompts.values():
+        for i in items:
+            if i["answer"]:
+                lens.unembed[answer_starts(model, i["answer"])] = one / np.linalg.norm(one)
+    args = Namespace(model="qwen4", top=3, n_ctx=128, limit=8)
+    old_root, old_strengths = report_tests.ROOT, remove_jspace.STRENGTHS
+    remove_jspace.STRENGTHS = {"heavy": (18, 22), "light": (18, 19)}            # the hidden word sits at layer 20
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
-            remove_jspace.run_all(ThinkingModel(lens, answers), lens, args, report_tests.Trials("fake"))
+            remove_jspace.run_all(model, lens, args, report_tests.Trials("fake"))
             rows = report_tests.Trials("fake").rows
-            assert len(rows) == 1 + 3 * 8 and not any("skip" in r for r in rows)
-            two = [r for r in rows if r.get("kind") == "two-step"]
+            kinds = {k: [r for r in rows if r.get("kind") == k and "skip" not in r] for k in remove_jspace.KINDS}
+            assert [len(kinds[k]) for k in remove_jspace.KINDS] == [8, 8, 8, 8]
+            assert [r["id"] for r in rows if "skip" in r] == [f"two-step/{broken}"]
+            two, right = kinds["two-step"], remove_jspace.is_right
             assert any(r["prompt"].endswith(" ") for r in two), "digits: the space must join the prompt"
-            assert not any(remove_jspace.is_right(r, "real") for r in two)
-            assert sum(remove_jspace.is_right(r, "random words") for r in two) >= 5
-            assert all(remove_jspace.is_right(r, "real") for r in rows if r.get("kind") == "one-step")
-            assert all(r["clean"]["log-probability of answer"] > r["real"]["log-probability of answer"] for r in two)
+            assert not any(right(r, "real heavy") for r in two) and all(right(r, "real light") for r in two)
+            # 3 random directions out of only 8 often hit the hidden word too, the real edit always does
+            assert sum(right(r, "random words heavy") for r in two) >= 2
+            assert all(right(r, "real heavy") for k in ("one-step", "answer given") for r in kinds[k])
             for r in two:       # real and shuffled changes are equally large at every layer
-                assert all(abs(r["real"]["change"][l] - v) < 0.01 for l, v in r["shuffled"]["change"].items())
+                assert list(r["real light"]["change"]) == ["18", "19"] and len(r["real heavy"]["change"]) == 5
+                for strength in ("heavy", "light"):
+                    twin = r[f"shuffled {strength}"]["change"]
+                    assert all(abs(r[f"real {strength}"]["change"][l] - v) < 0.01 for l, v in twin.items())
+                assert max(r[e]["share along the answer"] for e in ("real heavy", "random words heavy")) < 1e-4
             remove_jspace.run_all(None, lens, args, report_tests.Trials("fake"))    # all done: no model needed
             remove_jspace.summary(rows)
         finally:
-            report_tests.ROOT = old_root
+            report_tests.ROOT, remove_jspace.STRENGTHS = old_root, old_strengths
 
-    # --- The rule ---
-    yes = lambda n, size: np.arange(size) < n
-    edits = lambda real, control, size: {"real": yes(real, size), "random words": yes(control, size),
-                                         "shuffled": yes(control, size)}
-    def rule(two, one, two_second=None, one_second=None):
-        return remove_jspace.apply_rule(edits(*two, 30), edits(*one, 20), edits(*(two_second or two), 30),
-                                        edits(*(one_second or one), 20))
-    assert rule((6, 28), (18, 20)) == "PASS"
-    assert rule((6, 28), (18, 20), (27, 30), (19, 20)) == "PARTLY"
-    assert rule((6, 28), (5, 20)) == "GENERAL DAMAGE"
-    assert rule((6, 10), (18, 20)) == "FAIL"          # controls hurt nearly as much
-    assert rule((25, 30), (20, 20)) == "FAIL"         # hardly any effect
-    print("ok    removing the J-space: the edit, its twin, protected answers, saving, resuming, the rule")
+    # --- The rule: how many of 30 are still right ---
+    yes = lambda n: np.arange(30) < n
+    def rule(two, control, given, two_second=None, given_second=None):
+        runs = lambda real, other: {**{f"real {s}": yes(real) for s in ("heavy", "light")},
+                                    **{c: yes(other) for controls in remove_jspace.CONTROLS.values() for c in controls}}
+        verdicts = {remove_jspace.apply_rule(s, runs(two, control), runs(given, 30),
+                                             runs(two if two_second is None else two_second, 30),
+                                             runs(given if given_second is None else given_second, 30))
+                    for s in ("heavy", "light")}
+        assert len(verdicts) == 1
+        return verdicts.pop()
+    assert rule(6, 28, 27) == "PASS" and rule(6, 28, 27, 27, 29) == "PARTLY"
+    assert rule(10, 28, 12) == "GENERAL DAMAGE" and rule(3, 28, 5) == "TOO STRONG TO TELL"
+    assert rule(6, 10, 27) == "FAIL"          # controls hurt nearly as much
+    assert rule(25, 30, 30) == "FAIL"         # hardly any effect
+    print("ok    removing the J-space: the edit, its twin, the answer's score, pairs, saving, resuming, the rule")
 
 
 def check_list_capacity():
@@ -639,9 +684,10 @@ def check_active_words():
 
     # --- Mixes: other vectors with the same spread ---
     with tempfile.TemporaryDirectory() as folder:
-        stretched = big.unembed * np.arange(1, 41, dtype=np.float16)
+        stretched = big.unembed * np.arange(1, 41, dtype=np.float16) + np.float16(20)
         mixes = active_words.random_mixes(stretched, Path(folder) / "m.npy")
         assert np.corrcoef(np.array(mixes, float).std(0), np.arange(1, 41))[0, 1] > 0.99
+        assert np.abs(np.array(mixes, float).mean(0) - 20).max() < 3, "the common mean must stay"
         del mixes
 
     # --- The mean comes from the other prompts ---
@@ -675,9 +721,11 @@ def check_active_words():
             for _ in range(2):
                 active_words.run_all(Model, lens, args, report_tests.Trials("fake"))
             rows = report_tests.Trials("fake").rows
-            assert len(rows) == 7 and len(closed) == 1, "a finished test must not open the model again"
+            assert len(rows) == 8 and len(closed) == 1, "a finished test must not open the model again"
             assert not (Path(folder) / "results/report_tests/fake/random_mixes.npy").exists()
             active_words.summary(rows)
+            streams = next(r for r in rows if r["id"] == "(streams)")["share of h per stream"]
+            assert np.shape(streams) == (7, STREAMS) and np.allclose(np.sum(streams, axis=1), 1, atol=1e-3)
         finally:
             report_tests.ROOT = old_root
     print("ok    active words: weights, the three sets, planted words found, occupancy, the rule")
@@ -717,7 +765,23 @@ def check_layer_scan():
             for twin, of in (("shuffled", "real"), ("answer removed, shuffled", "answer removed")):
                 if twin in runs:
                     assert all(abs(runs[twin]["change"][l] - v) < 0.02 for l, v in runs[of]["change"].items())
+    # the fake model's answer follows the swap at layer 20: every version has a prediction per edited layer
+    for r in first + second:
+        for name, runs in r["ranges"].items():
+            assert all(list(run["predicted push"]) == list(run["change"]) for run in runs.values())
+    small = lambda run: max(abs(x) for x in run["predicted push"].values())
+    assert max(small(r["ranges"]["15-36"]["answer removed"]) for r in second) < 1e-2 < min(
+        small(r["ranges"]["15-36"]["real"]) for r in second), "without the answers no direct push is left"
     swap_layer_scan.summary(rows)
+
+    # --- The prediction by hand, and words in replies ---
+    pick = np.random.default_rng(8)
+    change = {20: pick.normal(size=(3, WIDTH * STREAMS)).astype(np.float32)}
+    seen = lens.unembed.astype(float) @ (lens.J(20) @ change[20][-1])
+    ways = experiment_tools.push_directions(lens, [20], [5, 6], [7])
+    assert abs(experiment_tools.predicted_push(ways, change)["20"] - (seen[[5, 6]].mean() - seen[7])) < 1e-3
+    holds = experiment_tools.holds_word
+    assert holds(" Indian Rupee.", "rupee") and holds("4. What", "four") and not holds(" Darwinian", "Darwin")
 
     # --- The rule on made-up numbers ---
     noise = np.random.default_rng(3).normal(size=(30, 12)) * 0.3
@@ -947,6 +1011,163 @@ def check_many_functions():
     print("ok    many functions: pairs, twins, breaking off, both prompt versions, the rule")
 
 
+class StreamModel(SwapModel):
+    """For reading: the hidden word sits only in stream 1, the next word of a text only in stream 3."""
+
+    def close(self):
+        pass
+
+    def run(self, prompt, *more, **named):
+        out = None if isinstance(prompt, list) else super().run(prompt, *more, **named)
+        tokens = prompt if out is None else out.prompt_tokens
+        noise = np.random.default_rng(sum(tokens))
+        states = {l: noise.normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+        for l in range(40):
+            block = lambda s: np.linalg.pinv(self.lens.J(l)[:, s * WIDTH:(s + 1) * WIDTH].astype(float))
+            if out is None:
+                for p, word in enumerate(tokens[1:]):
+                    states[l][p, 2 * WIDTH:3 * WIDTH] += block(2) @ (200 * self.lens.unembed[word])
+            else:
+                question = next(q for q in self.questions if q["prompt"].rstrip() in prompt)
+                word = self.lens.unembed[self.tokenize(" " + question["intermediate"])[0]]
+                states[l][-1, :WIDTH] += block(0) @ (200 * word)
+        if out is None:
+            return Namespace(residuals=states)
+        out.residuals = states
+        return out
+
+
+def check_four_streams():
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    questions = prefix_test.load_questions()
+
+    # --- The four parts add up to the lens output, and ranks match a full sort ---
+    pick = np.random.default_rng(5)
+    n = len(four_streams.READ_LAYERS)
+    h, mean = (pick.normal(size=shape).astype(np.float32) for shape in ((n, 6, 32), (n, 32)))
+    rows, parts = four_streams.lens_readings(lens, h, mean)
+    truth = np.concatenate([x @ lens.J(l).T for l, x in zip(four_streams.READ_LAYERS, h)])
+    assert np.allclose(rows["all four"], truth, atol=1e-4) and np.allclose(np.sum(parts, axis=1), 1, atol=1e-4)
+    moved = [h.reshape(n, 6, 4, 8).copy() for _ in range(2)]
+    moved[0][:, :, 1] = mean.reshape(n, 1, 4, 8)[:, :, 1]                       # stream 2 at its mean
+    moved[1][:, :, [0, 2, 3]] = mean.reshape(n, 1, 4, 8)[:, :, [0, 2, 3]]       # all but stream 2
+    for x, name in zip(moved, ("stream 2, dropped", None)):
+        truth = np.concatenate([y.reshape(6, 32) @ lens.J(l).T for l, y in zip(four_streams.READ_LAYERS, x)])
+        if name:
+            assert np.allclose(rows[name], truth, atol=1e-4)
+        else:                                       # the mean of all four, plus stream 2's own part
+            assert np.allclose(rows["all four at their mean"] + rows["stream 2, on its own"], truth, atol=1e-4)
+    small, targets = 1e-3 * truth, pick.integers(0, VOCAB, (len(truth), 3))
+    order = np.argsort(np.argsort(-(small @ lens.unembed.T), axis=1), axis=1)
+    gap = np.take_along_axis(order, targets, 1) + 1 - four_streams.ranks_of(lens, small, targets)
+    assert gap.min() >= 0 and gap.max() <= 3 and (gap == 0).mean() > 0.8, np.unique(gap)    # ties count as equal
+
+    # --- Both parts, stopped and continued ---
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            args = Namespace(model="qwen4", limit=None, n_ctx=128)
+            four_streams.read_all(lambda: StreamModel(lens, questions, 1.0), lens, args, report_tests.Trials("read"))
+            read = report_tests.Trials("read").rows
+            file = report_tests.Trials("read").path
+            file.write_text("\n".join(file.read_text(encoding="utf-8").splitlines()[:-3]) + "\n", encoding="utf-8")
+            def no_model():
+                raise AssertionError("the model must not be loaded again")
+            four_streams.read_all(no_model, lens, args, report_tests.Trials("read"))
+            again = report_tests.Trials("read").rows
+            for limit in (2, 5):
+                args = Namespace(model="qwen4", limit=limit, n_ctx=128)
+                model = SwapModel(lens, questions, 1.0)
+                model.close = lambda: None
+                four_streams.write_all(lambda: model, lens, args, report_tests.Trials("write"))
+            write = report_tests.Trials("write").rows
+            four_streams.read_summary(read)
+            four_streams.write_summary(write)
+        finally:
+            report_tests.ROOT = old_root
+    ranks = lambda rows: {r["id"]: r["log2 rank"] for r in rows if r["id"].startswith("ranks")}
+    assert ranks(read) == ranks(again)
+    kinds = [[r for r in read if r["id"].startswith("ranks") and r["kind"] == k] for k in ("question", "text")]
+    holds, _, splits = four_streams.read_rule(*kinds)
+    assert 1 in holds and (1, 3) in splits and len(splits) == 1, (holds, splits)
+
+    # --- Slices: they add up, equal shares are equal, twins have the same size ---
+    used = [r for r in write if "versions" in r]
+    assert len(used) == 5 and all(r["place"] % 2 == 1 and len(r["versions"]) == 22 for r in used)
+    for r in used:
+        v = r["versions"]
+        share = lambda name: np.array(list(v[name]["share per stream"].values()))
+        for s in range(1, 5):
+            alone, equal = share(f"stream {s}"), share(f"stream {s}, equal share")
+            assert np.allclose(alone[:, s - 1], share("full")[:, s - 1], atol=1e-3)
+            assert np.allclose(equal[:, s - 1], share("full").max(1), atol=1e-3)
+            assert np.allclose(np.delete(equal, s - 1, axis=1), 0) and np.allclose(share(f"without stream {s}")[:, s - 1], 0)
+            assert np.allclose(equal, share(f"stream {s}, equal share, shuffled"), atol=1e-3)
+
+    # --- The rule for writing on made-up numbers ---
+    noise = np.random.default_rng(3).normal(size=(20, 22)) * 0.2
+    def rule(alone, equal, without, full=4):
+        means = {"full": full}
+        for s in range(4):
+            means |= {f"stream {s + 1}": alone[s], f"stream {s + 1}, equal share": equal[s],
+                      f"without stream {s + 1}": without[s]}
+        names = [n for k in four_streams.TWINNED for n in (k, f"{k}, shuffled")] + list(four_streams.LEFT_OUT)
+        rows = [{"clean": {"log p new": 0, "log p old": 0}, "versions": {
+            name: {"log p new": means.get(name, 0) + noise[i, k], "log p old": 0}
+            for k, name in enumerate(names)}} for i in range(20)]
+        return {s: (r["works"], r["carrier"], r["needed"]) for s, r in four_streams.write_rule(rows)[2].items()}
+    out = rule([3, 0, 0, 1], [3, 0, 0, 1], [1, 4, 4, 3])
+    assert out[1] == ("WORKS", "MAIN CARRIER", "NEEDED") and out[2] == ("not shown", "no", "not shown")
+    assert out[4] == ("WORKS", "no", "not shown")
+    assert rule([3, 0, 0, 1], [2, 2, 2, 2], [4, 4, 4, 4])[1] == ("WORKS", "the lens puts most of the edit there", "not shown")
+    assert rule([3, 0, 0, 0], [3, 0, 0, 0], [0, 0, 0, 0], full=0)[1][1:] == ("cannot be judged",) * 2
+    print("ok    four streams: sum of parts, ranks, states kept, slices, equal shares, the rules")
+
+
+def check_where_it_acts():
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    questions, old_root = prefix_test.load_questions(), report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            model = SwapModel(lens, questions, 1.0)         # one model: each numbers its words differently
+            for limit in (1, 4):                            # stopped and continued
+                args = Namespace(model="qwen4", limit=limit, n_ctx=128)
+                where_it_acts.run_all(model, lens, args, report_tests.Trials("fake"))
+            rows = report_tests.Trials("fake").rows
+            # the scan itself, asked for the same questions, must give the same numbers
+            theirs = [swap_layer_scan.ask(model, lens, questions[r["place"]], r["place"],
+                                          {"16-23": swap_layer_scan.FULL[:2] + swap_layer_scan.FULL[3:], "4-11": swap_layer_scan.BASIC},
+                                          None, False) for r in rows if "clean" in r]
+            where_it_acts.summary(rows, theirs)
+        finally:
+            report_tests.ROOT = old_root
+    used = swap_layer_scan.used_rows(rows, "confirm")
+    assert len(used) == 4 and all(r["place"] % 2 == 1 and list(r["ranges"]) == list(where_it_acts.PLAN) for r in used)
+    shared, gap = where_it_acts.compare_with_scan(used, theirs)
+    assert shared == 4 * 5 and gap < 1e-6              # normal run, three versions of 16-23, "real" of 4-11
+    theirs[0]["clean"]["log p new"] += 1
+    assert where_it_acts.compare_with_scan(used, theirs)[1] > 0.9
+    assert all(0 < where_it_acts.share_of_h(r, "16-23", "real") < 2 for r in used)
+
+    # --- The rule on made-up numbers ---
+    noise = np.random.default_rng(6).normal(size=(20, 8)) * 0.3
+    def rule(early, middle, late, late_left=0.9):
+        means = {"4-11": early, "16-23": middle, "20-27": middle, "31-38": late}
+        run = lambda x, size: {"log p new": x, "log p old": 0, "change": {"1": size}}
+        rows = [{"clean": run(0, 0), "ranges": {name: {
+            "real": run(9, 1), "answer removed": run(means.get(name, 0) + noise[i, k], late_left if name == "31-38" else 0.9),
+            "answer removed, shuffled": run(0, 0.9)} for k, name in enumerate(where_it_acts.PLAN)}} for i in range(20)]
+        return where_it_acts.apply_rule(rows)[0]
+    assert rule(0, 3, 1).startswith("HUMP") and rule(0, 3, 1, 0.6) == "MIDDLE ACTS, and it is above EARLY; LATE cannot be judged"
+    assert rule(0, 1, 3).endswith("but no hump") and rule(0, 0, 3) == "LATE STRONGER: the swap acts mostly near the output"
+    assert rule(0, 2, 2) == rule(2, 2, 0) == "acts from the middle on, no hump shown" and rule(0, 0, 0) == "NOT SHOWN"
+    print("ok    where it acts: same numbers as the scan, sizes, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -966,6 +1187,8 @@ def main():
     check_tiny_push()
     check_language_swap()
     check_many_functions()
+    check_four_streams()
+    check_where_it_acts()
     print("PASS")
 
 
