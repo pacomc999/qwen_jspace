@@ -421,7 +421,9 @@ mix the 4 streams with the model's own mixer, then decode).
 - In the middle layers, the J-lens sees the coming word **4 times more often** than the logit lens.
 - In the last layers the logit lens wins. At layer 39 it is exactly the model's output (98.1%),
   while the J-lens gets about 75%: an average Jacobian cannot copy the mixer, which is not
-  linear. This matches Anthropic: the J-lens is for the middle, not the end.
+  linear. That the J-lens is for the middle, not the end, matches Anthropic.
+- One difference: Anthropic reports the J-lens as the *worse* predictor of the next word through most of the
+  network. Ours is better up to the last third. We compared top words, not KL, their main measure.
 - The 32, 70 and 100 prompt lenses score within 0.4 points of each other.
 - Fact prompts: "Paris" appears from layer 32; "euros" at 32 to 36; "Celsius" and "masculine" at 32.
 
@@ -510,10 +512,18 @@ New answer given (normal strength / double strength):
 | control: unrelated word, wide and paper range | 0 to 3 | 0 |
 
 - The 4B model reaches 59%, in line with the 54 to 70% reported elsewhere (section 2.5).
-- Qwen 4 never changes its answer at normal strength. At double strength it reaches 5 of 15.
+- At normal strength Qwen 4 never starts its reply with the new answer. Once it says " called Ottawa", the
+  wanted answer in second place, which this score misses. At double strength it reaches 5 of 15.
+- **Double strength does damage.** The control row counts only the new answer, which hides this: with the
+  unrelated word at double strength, the right old answer is gone from the reply in 12 of 15 questions (wide) and
+  9 of 15 (paper range), about as often as with the real swap (12 and 11). So a lost old answer proves nothing;
+  only the arrival of the new one counts.
 - With the paper's range at double strength, 5 of Qwen 4's failures named the new word itself (for example
   Canada or Newton). Our guess: its directions partly mean "say this word".
-- Difference from Anthropic's test: they used linear probes here, we used the lens directions.
+- Difference from Anthropic's test: their 54 to 70% use linear probes. With lens directions, as we do, they
+  report 60% on these 90 questions. That is the fair comparison.
+- **Open doubt:** the direction "Italy minus France" already points partly at "Italian minus French" (cosine
+  0.89). Part of the effect may be a direct push on the answer instead of reasoning with the new word.
 
 ### 6.6 Can the model report its J-space? (`report_tests.py`)
 
@@ -529,6 +539,9 @@ word it chose for another one that was not in its top 10.
 | normal strength | 80% | 33% |
 | double strength | **88%** | **78%** |
 | control: a word of another kind, double strength | 0% | 0% |
+
+Anthropic's 88% counts the new word in the top 5, not on top. By that measure Qwen 4 reaches 16 of 18 at normal
+strength and 18 of 18 at double. Four of the 18 come from "think of a river", where it answered "Flow".
 
 The lens shows the chosen word in its top 3 before it is said, in all 14 categories on the 4B and all
 12 counted on Qwen 4 (two did not fit the test: their words are not single tokens).

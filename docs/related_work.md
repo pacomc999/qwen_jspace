@@ -21,7 +21,7 @@ theory of our own project are in `report.md`.
    Cheapest first controls for us: shuffled-text lens on Qwen3.5-0.8B (laptop), logit lens
    baseline, and the prompt-truncation test on Qwen 4.
 5. **Ready-made experiments exist** (section 6): Anthropic's evaluation sets, the swap test
-   (76 of 192 on Gemma 3 4B), truncation, causal ablation, J++'s suppression case study.
+   (76 of 192 in Anthropic's paper), truncation, causal ablation, J++'s suppression case study.
 
 ## 1. The original work
 
@@ -72,7 +72,7 @@ measures our own convergence.
 | Experiment | Where | Cost for us |
 |---|---|---|
 | Readout evaluations (multihop, multilingual, typo, association, poetry, order of operations) | `jacobian-lens/data/evaluations`; scoring as recall@10 in J++ | forward passes only |
-| Swap test (France to China etc.): 76 of 192 at normal strength, 101 of 192 at double, Gemma 3 4B | Louapre, [J-Space: Yet Another LLM Mind Reader?](https://huggingface.co/blog/dlouapre/j-space), July 2026; data in `jacobian-lens/data/experiments` | forward passes; per-stream version is our own |
+| Swap test (France to China etc.): 76 of 192 at normal strength, 101 of 192 at double | Anthropic's paper; quoted by Louapre, [J-Space: Yet Another LLM Mind Reader?](https://huggingface.co/blog/dlouapre/j-space), July 2026; data in `jacobian-lens/data/experiments` | forward passes; per-stream version is our own |
 | Prompt truncation (concept vanishes when its word is cut) | jlens-replication | forward passes |
 | Shuffled-text lens | jlens-replication | a second fit: laptop with Qwen3.5-0.8B |
 | Causal ablation of a concept direction in the middle layers | jlens-replication, the paper | forward passes |
