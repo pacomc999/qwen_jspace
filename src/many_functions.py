@@ -272,6 +272,14 @@ def summary(rows):
     if chances:
         print(f"answer removed: {own_hits} of {len(removed)} ({own_hits / len(removed):.0%}) give the swapped-in target's "
               f"answer, {other_hits} of {chances} ({other_hits / chances:.0%}) that of an average other target")
+        # only targets really swapped in count, so an argument the model got wrong is no target
+        swapped_in = {}
+        for r in removed:
+            swapped_in.setdefault((r["function"], r["from"]), set()).add(r["to"])
+        numbers = [len(targets) for targets in swapped_in.values()]
+        print("  targets swapped in per question and argument: "
+              + ", ".join(f"{n} targets for {numbers.count(n)}" for n in sorted(set(numbers), reverse=True))
+              + f"; other targets to compare with: {chances / len(removed):.1f} per run on average")
 
     # --- Loading: does a word that stands out more swap better? ---
     points = []
