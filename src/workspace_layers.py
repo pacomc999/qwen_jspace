@@ -24,6 +24,17 @@ RULE, fixed before any run (private_notes/session_log.md, test 1):
   least 10 of the 12 prompts (same share for fewer), so that a flat noisy curve cannot pass by luck.
   Added by us, as the rule does not say: both onsets but no drop also counts as PARTLY.
 
+Confirmation run on 12 new prompts (own results file), rule fixed before that run:
+
+    .venv/Scripts/python src/workspace_layers.py --model qwen4 --first-prompt 912 --tag confirm
+
+  CONFIRMED  staying, averaged over layers 24 to 36, is above its average over layers 14 to 23 in
+             at least 10 of the 12 prompts
+  Secondary, no verdict: the same curves after taking away each layer's mean state, the part of h
+  that is the same everywhere. The mean comes from the 11 other prompts, never from the one being
+  read. The lens is linear, so we take the mean away from its output, which gives the same numbers.
+  This last step needs no model and starts when all 12 prompts are read.
+
 Every prompt is saved at once in results/report_tests/; run again to continue, --summary to
 only print the totals.
 """
@@ -57,15 +68,22 @@ def staying(top, far=FAR):
     return float(same - chance)
 
 
-def measure_prompt(session, lens, text, layers):
-    """All curves for one prompt, one number per layer."""
+def measure_prompt(session, lens, text, layers, keep=None):
+    """All curves for one prompt, one number per layer.
+
+    keep: a dict that receives what the mean state step needs later (confirmation run only).
+    """
     tokens = session.tokenize(text)
     run = session.run(tokens[:N_TOKENS])
     # positions where we also know which word really comes next
     positions = np.arange(SKIP, min(N_TOKENS, len(tokens) - 1))
     next_words = np.array(tokens)[positions + 1]
     row = {"positions": len(positions)}
-    for name, rows in final_rows(lens, run.residuals, layers, positions).items():
+    lens_rows = final_rows(lens, run.residuals, layers, positions)
+    if keep is not None:
+        keep.update(mean_state=np.stack([run.residuals[l][positions].mean(0) for l in layers]),
+                    rows=lens_rows["J-lens"].reshape(len(layers), len(positions), -1), next_words=next_words)
+    for name, rows in lens_rows.items():
         ids, kurtosis = top_words_and_kurtosis(lens, rows)
         ids = ids.reshape(len(layers), len(positions), -1)
         row[name] = {
@@ -75,6 +93,30 @@ def measure_prompt(session, lens, text, layers):
             "top 5": [round(float(np.mean((top == next_words[:, None]).any(1))), 4) for top in ids],
             "top words": ids[:, :, 0].tolist()}
     return row
+
+
+def without_mean(lens, trials, folder, numbers):
+    """The J-lens curves again, after taking away the mean over all OTHER prompts, layer by layer."""
+    saved = lambda number, what: np.load(folder / f"prompt_{number}.npz")[what]
+    means = {n: saved(n, "rows").mean(1, dtype=np.float64) for n in numbers}       # [layers, d] each
+    for number in numbers:
+        if f"without mean {number}" in trials.done:
+            continue
+        start = time.time()
+        others = np.mean([means[n] for n in numbers if n != number], axis=0)
+        rows, next_words = saved(number, "rows"), saved(number, "next_words")
+        n_layers, n_positions, width = rows.shape
+        centred = (rows - others[:, None]).astype(np.float32).reshape(-1, width)
+        ids, kurtosis = top_words_and_kurtosis(lens, centred)
+        ids = ids.reshape(n_layers, n_positions, -1)
+        trials.add({"id": f"without mean {number}", "mean from": [n for n in numbers if n != number],
+                    "without mean": {
+                        "kurtosis": [round(float(k), 3) for k in kurtosis.reshape(n_layers, -1).mean(1)],
+                        "staying": [round(staying(top[:, 0]), 4) for top in ids],
+                        "top 1": [round(float(np.mean(top[:, 0] == next_words)), 4) for top in ids],
+                        "top 5": [round(float(np.mean((top == next_words[:, None]).any(1))), 4) for top in ids],
+                        "top words": ids[:, :, 0].tolist()}})
+        print(f"prompt {number} without the mean of the others  ({time.time() - start:.0f}s)")
 
 
 # ---- The rule ----
@@ -139,34 +181,76 @@ def summary(trials):
     print(f"RULE: {word}" + ("" if len(rows) >= 12 else "  (not final: fewer than 12 prompts)"))
 
 
+def later_is_higher(rows, layers, lens_name="J-lens"):
+    """Confirmation rule: in how many prompts is staying higher over layers 24 to 36 than over 14 to 23?"""
+    late, middle = ([i for i, l in enumerate(layers) if a <= l <= b] for a, b in ((24, 36), (14, 23)))
+    curves = [np.array(r[lens_name]["staying"]) for r in rows]
+    return sum(c[late].mean() > c[middle].mean() for c in curves)
+
+
+def confirmation_summary(trials):
+    rows = [r for r in trials.rows if "J-lens" in r]
+    layers = next(r for r in trials.rows if r["id"] == "(settings)")["layers"]
+    n = later_is_higher(rows, layers)
+    print(f"\nCONFIRMATION RULE: staying is higher over layers 24 to 36 than over 14 to 23 in {n} of {len(rows)} "
+          + "prompts: " + (("CONFIRMED" if n >= 10 else "NOT CONFIRMED") if len(rows) == 12 else "not final"))
+    centred = [r for r in trials.rows if "without mean" in r]
+    if centred:
+        old, new = average(rows, "J-lens"), average(centred, "without mean")
+        print(f"\nsecondary: J-lens as it is / without the mean state of the other prompts\n{'layer':>5}"
+              + "".join(f"{c:>20}" for c in CURVES))
+        for i, layer in enumerate(layers):
+            cells = [f"{old['kurtosis'][i]:.2f} / {new['kurtosis'][i]:.2f}"]
+            cells += [f"{old[c][i]:.1%} / {new[c][i]:.1%}" for c in CURVES[1:]]
+            print(f"{layer:>5}" + "".join(f"{c:>20}" for c in cells))
+        print(f"without the mean, staying is higher late in {later_is_higher(centred, layers, 'without mean')} "
+              f"of {len(centred)} prompts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=play.MODELS, default="qwen4")
     parser.add_argument("--limit", type=int, default=12, help="how many prompts (12 = the full test)")
+    parser.add_argument("--first-prompt", type=int, default=FIRST_PROMPT,
+                        help="912 = the confirmation run (needs its own --tag)")
     parser.add_argument("--n-ctx", type=int, default=128,
                         help="most tokens the model can hold (small saves memory; we read 100)")
     parser.add_argument("--tag", default="", help="extra name for the results file")
     parser.add_argument("--summary", action="store_true", help="only print the totals so far")
     args = parser.parse_args()
+    confirm = args.first_prompt != FIRST_PROMPT
+    if confirm and not args.tag:
+        parser.error("--first-prompt needs its own --tag, so that the old results stay as they are")
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     trials = Trials(f"workspace_layers_{args.model}" + (f"_{args.tag}" if args.tag else ""))
     if not args.summary:
         preset = play.MODELS[args.model]
-        session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx)
+        session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)
         lens = play.Lens(preset["pack"])
         layers = [l for l in lens.layers if l < session.n_layer - 1]
+        more = {"first prompt": args.first_prompt, "repack": False} if confirm else {}
         trials.check_settings({"model": args.model, "layers": layers, "tokens": N_TOKENS,
-                               "skipped positions": SKIP, "far": FAR, "n_ctx": args.n_ctx})
-        lines = CORPUS.read_text(encoding="utf-8").splitlines()[FIRST_PROMPT:FIRST_PROMPT + args.limit]
-        for number, line in enumerate(lines, FIRST_PROMPT):
+                               "skipped positions": SKIP, "far": FAR, "n_ctx": args.n_ctx, **more})
+        folder = trials.path.with_suffix("")        # lens output per prompt, for the mean state step
+        lines = CORPUS.read_text(encoding="utf-8").splitlines()[args.first_prompt:args.first_prompt + args.limit]
+        for number, line in enumerate(lines, args.first_prompt):
             if f"prompt {number}" in trials.done:
                 continue
             start = time.time()
-            row = measure_prompt(session, lens, json.loads(line)["text"], layers)
+            keep = {} if confirm else None
+            row = measure_prompt(session, lens, json.loads(line)["text"], layers, keep)
+            if confirm:
+                folder.mkdir(exist_ok=True)
+                np.savez(folder / f"prompt_{number}.npz", **keep)
             trials.add({"id": f"prompt {number}", **row, "seconds": round(time.time() - start, 1)})
             print(f"prompt {number}: {row['positions']} positions  ({time.time() - start:.0f}s)")
+        if confirm and len(lines) == 12:
+            session.close()             # the rest needs only the lens
+            without_mean(lens, trials, folder, range(args.first_prompt, args.first_prompt + 12))
     summary(trials)
+    if confirm:
+        confirmation_summary(trials)
 
 
 if __name__ == "__main__":

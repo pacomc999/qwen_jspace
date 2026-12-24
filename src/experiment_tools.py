@@ -4,6 +4,8 @@ Reading many lens rows is slow because the word matrix is huge (248,320 words). 
 helpers take ALL rows of a prompt at once and walk through the words in small slices.
 """
 
+from math import comb
+
 import numpy as np
 
 
@@ -72,3 +74,151 @@ def token_ranks(lens, rows, tokens):
             # the tiny margin stops rounding from ranking a word above itself
             better[:, j] += (scores > target[:, [j]] + 1e-4).sum(1)
     return better + 1
+
+
+# ---- Answers: spelling, first tokens, probability ----
+
+NUMBERS = dict(zip("zero one two three four five six seven eight nine ten eleven twelve".split(),
+                   map(str, range(13))))
+
+
+def plain(text):
+    """A word without its spelling details: ' Four' and '4' are the same, ' Paris' and 'paris' too."""
+    word = text.strip().lower()
+    return NUMBERS.get(word, word)
+
+
+def answer_starts(session, answer):
+    """First token of every spelling of an answer (space, capitals, digit or number word)."""
+    spellings = {answer, answer.lower(), answer[:1].upper() + answer[1:]}
+    for number, digit in NUMBERS.items():
+        if plain(answer) == digit:
+            spellings |= {number, number.capitalize(), digit}
+    starts = set()
+    for word in spellings:
+        for form in (word, " " + word):
+            # " 7" is a bare space and then "7": the space is not the answer
+            starts.add(next(t for t in session.tokenize(form) if session.piece(t).strip()))
+    return sorted(starts)
+
+
+def log_probability(scores, tokens):
+    """Log-probability that the next word is one of these tokens."""
+    x = scores.astype(np.float64)
+    x = x - x.max()
+    return float(np.log(np.exp(x[list(tokens)]).sum()) - np.log(np.exp(x).sum()))
+
+
+def run_to_answer(session, prompt, new_words):
+    """The normal run, right where the answer starts: (prompt, run).
+
+    Before digits the model first writes a bare space. Then the space joins the prompt, so
+    that the next word is the answer itself.
+    """
+    run = session.run(prompt, new_words)
+    if isinstance(prompt, str) and session.piece(int(np.argmax(run.first_logits))) == " ":
+        prompt += " "
+        run = session.run(prompt, new_words)
+    return prompt, run
+
+
+# ---- Statistics ----
+
+def mcnemar(a, b):
+    """Exact two-sided p for paired yes/no results: could the differing pairs be coin flips?"""
+    a, b = np.asarray(a, bool), np.asarray(b, bool)
+    only_a, only_b = int((a & ~b).sum()), int((b & ~a).sum())
+    n = only_a + only_b
+    if n == 0:
+        return 1.0
+    return min(1.0, 2 * sum(comb(n, k) for k in range(min(only_a, only_b) + 1)) / 2 ** n)
+
+
+def sign_flip_p(differences, seed=0, tries=20000):
+    """Two-sided p for paired differences: how often is a mean this far from 0 with random signs?"""
+    d = np.asarray(differences, float)
+    signs = np.random.default_rng(seed).choice([-1.0, 1.0], (tries, len(d)))
+    as_far = np.abs(signs @ d) >= abs(d.sum()) - 1e-9
+    return float((as_far.sum() + 1) / (tries + 1))
+
+
+def bootstrap_interval(values, share=0.90, seed=0, tries=10000):
+    """Range for the mean if we had drawn other questions like these."""
+    v = np.asarray(values, float)
+    means = v[np.random.default_rng(seed).integers(0, len(v), (tries, len(v)))].mean(1)
+    low, high = np.quantile(means, [(1 - share) / 2, (1 + share) / 2])
+    return float(low), float(high)
+
+
+# ---- A neutral text in front of a question ----
+
+# 24 to 32 tokens each, ending in a line break, so that every question token sits at position 24
+# or later. The lens fit skipped the first 16 positions. No word that any question is about.
+PREFIXES = ("Please take a seat by the window. We are running slightly late today, so thanks for your "
+            "patience while everyone gets ready.\n",
+            "This notebook was left behind at reception yesterday. If it belongs to you, please ask our "
+            "staff and they will gladly return it.\n")
+
+
+def add_prefix(session, prompt, number):
+    """(prompt with a prefix, position where the prompt itself starts). Prefixes take turns."""
+    prefix = PREFIXES[number % len(PREFIXES)]
+    before, own = session.tokenize(prefix), session.tokenize(prompt)
+    if session.tokenize(prefix + prompt) != before + own:
+        raise RuntimeError("the prefix changed the tokens of the question")
+    return prefix + prompt, len(before)
+
+
+def only_from(edits, first):
+    """The same edits, but words before position `first` and new words stay as they are."""
+    def limit(edit):
+        def limited(h, positions):
+            if positions[0] != 0:
+                return h
+            new = np.array(edit(h, positions), dtype=np.float32)
+            new[:first] = h[:first]
+            return new
+        return limited
+    return {layer: limit(edit) for layer, edit in edits.items()}
+
+
+# ---- Recording an edit, and its random twin ----
+
+def recorded(edits, changes):
+    """The same edits, but they also store what they changed on the prompt: changes[layer]."""
+    def watch(layer, edit):
+        def edit_and_store(h, positions):
+            new = edit(h, positions)
+            if layer not in changes:          # the first call is the prompt
+                changes[layer] = (new - h).astype(np.float32)
+            return new
+        return edit_and_store
+    return {layer: watch(layer, edit) for layer, edit in edits.items()}
+
+
+def shuffled_replay(changes, streams, seed):
+    """The random twin of an edit: add its recorded change with the numbers shuffled.
+
+    Same length per word, layer and stream, but no meaning. One shuffle (with random signs) for
+    all layers, so that pushes add up across layers as in the real edit; a new seed per question.
+    Replayed, not worked out again: a random push never reaches the real edit's goal, so working
+    it out again at each layer would make it stronger than the real edit.
+    """
+    rng = np.random.default_rng(seed)
+    width = next(iter(changes.values())).shape[1] // streams
+    order, signs = rng.permutation(width), rng.choice([-1.0, 1.0], width).astype(np.float32)
+
+    def make_edit(change):
+        parts = change.reshape(len(change), streams, width)[:, :, order] * signs
+        twin = parts.reshape(change.shape)
+
+        def edit(h, positions):
+            # new words (not in the recording) stay as they are
+            return h + twin if len(h) == len(twin) and positions[0] == 0 else h
+        return edit
+    return {layer: make_edit(change) for layer, change in changes.items()}
+
+
+def change_sizes(changes):
+    """Total length of the change per layer."""
+    return {str(layer): round(float(np.linalg.norm(c)), 3) for layer, c in changes.items()}

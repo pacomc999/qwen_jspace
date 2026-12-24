@@ -38,12 +38,11 @@ import random
 import re
 import sys
 import time
-from math import comb
 
 import numpy as np
 
 import play
-from experiment_tools import final_rows, token_ranks
+from experiment_tools import final_rows, mcnemar, token_ranks
 from gguf_session import GGUFSession
 from report_tests import PROMPTS, Trials, chat, one_token
 
@@ -160,16 +159,6 @@ def run_all(session, lens, args, trials, data):
 
 
 # ---- Totals and the rule ----
-
-def mcnemar(a, b):
-    """Exact two-sided p for paired yes/no results: could the differing pairs be coin flips?"""
-    a, b = np.asarray(a, bool), np.asarray(b, bool)
-    only_a, only_b = int((a & ~b).sum()), int((b & ~a).sum())
-    n = only_a + only_b
-    if n == 0:
-        return 1.0
-    return min(1.0, 2 * sum(comb(n, k) for k in range(min(only_a, only_b) + 1)) / 2 ** n)
-
 
 def best_rank(forms, layers, band):
     """Best rank of any of these word forms at any layer of the band."""
