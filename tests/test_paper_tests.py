@@ -30,6 +30,8 @@ import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
 import trim_control  # noqa: E402
+import two_step_normal  # noqa: E402
+import two_step_swaps  # noqa: E402
 import two_tasks  # noqa: E402
 import where_it_acts  # noqa: E402
 import workspace_layers  # noqa: E402
@@ -256,6 +258,7 @@ class ThinkingModel(FakeModel):
     """Answers two-step questions only while a hidden word is the lens's top word at layer 20."""
     n_streams = STREAMS
     hidden = VOCAB - 1                              # the word it must think of
+    place = -1                                      # at which prompt word it does so
 
     def __init__(self, lens, answers):
         super().__init__()
@@ -270,14 +273,14 @@ class ThinkingModel(FakeModel):
         noise = np.random.default_rng(len(tokens))
         states = {l: noise.normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
         wanted = self.lens.unembed[self.hidden]
-        states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (50 * wanted)
+        states[20][self.place] = np.linalg.pinv(self.lens.J(20)) @ (50 * wanted)
         clean = {l: h.copy() for l, h in states.items()}
         for layer, edit in (edits or {}).items():
             states[layer] = edit(states[layer], list(range(len(tokens))))
             assert (states[layer][0] == clean[layer][0]).all(), "the first word must never be edited"
             one_new_word = np.ones((1, WIDTH * STREAMS), np.float32)
             assert (edit(one_new_word, [len(tokens)]) == one_new_word).all()
-        thinking = wanted @ (self.lens.J(20) @ states[20][-1]) > 25
+        thinking = wanted @ (self.lens.J(20) @ states[20][self.place]) > 25
         text = prompt if isinstance(prompt, str) else ""
         kind, answer = self.answers.get(text.rstrip(), ("text", "words"))
         said = answer if thinking or kind == "one-step" else "nothing"
@@ -285,7 +288,7 @@ class ThinkingModel(FakeModel):
         top = " " if said[0].isdigit() and not text.endswith(" ") else said if text.endswith(" ") else " " + said
         first = np.zeros(VOCAB, np.float32)
         first[self.tokenize(top)[0]] = 20
-        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=first, text=f" {said}.")
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=first, text=f" {said}.", new_tokens=[0] * 3)
 
 
 def check_answers():
@@ -334,8 +337,9 @@ def check_remove_jspace():
     assert at_layer[5].usable([10, 11, 12]).tolist() == [False] * 3
     fine = [w for w in range(20, 60) if at_layer[5].usable([w])[0]]
     assert remove_jspace.first_usable(at_layer[5], [[11, fine[0], 12, fine[1], fine[2]]], 2) == [fine[:2]]
-    drawn = remove_jspace.random_words(lens, at_layer, 6, 3, seed=1)[5]
-    assert drawn.shape == (6, 3) and at_layer[5].usable(drawn.ravel()).all()
+    # inner words only: with one row of words less, the last prompt word stays as it is
+    inner = remove_jspace.removal_edits(at_layer, {5: words[:-1]})[5](h, list(range(7)))
+    assert (inner[-1] == h[-1]).all() and np.allclose(inner[:-1], out[:-1], atol=1e-5)
     # --- The shuffled twin: same size per word and stream, no longer the same direction ---
     twin = shuffled_replay(changes, STREAMS, seed=1)[5](h, list(range(7))) - h
     size = lambda x: np.linalg.norm(x.reshape(7, STREAMS, WIDTH), axis=2)
@@ -346,10 +350,30 @@ def check_remove_jspace():
     model = ThinkingModel(lens, {})
     paris, spaced = model.tokenize("Paris")[0], model.tokenize(" Paris")[0]
     state = np.stack([np.linalg.pinv(lens.J(5)) @ (50 * lens.unembed[t]) for t in (paris, paris, spaced)])
-    clean = Namespace(prompt_tokens=[1, 2, 3], residuals={5: state.astype(np.float32)})
+    clean = {5: state[1:].astype(np.float32)}
     gone = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[spaced])[5]
     assert gone.shape == (2, 10) and not set(gone.ravel().tolist()) & {paris, spaced}
-    assert paris in remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7])[5][0]
+    mine = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7])
+    assert paris in mine[5][0]
+    others = remove_jspace.words_to_remove(model, lens, clean, at_layer, 10, keep=[7], leave_out=mine)[5]
+    assert others.shape == (2, 10) and not any(set(a) & set(b) for a, b in zip(mine[5].tolist(), others.tolist()))
+    # was a word removed, in any spelling?
+    found = remove_jspace.hidden_word_removed(model, at_layer, mine, "Paris")
+    assert found["layers"] == [5] and 0 < found["direction left without the answer"] <= 1
+    assert remove_jspace.hidden_word_removed(model, at_layer, mine, "Rome")["layers"] == []
+
+    # --- The main score, and the question that lends its words ---
+    first = remove_jspace.first_word_right
+    assert first("\n\nFour legs", "4", True) and first(' "Paris', "Paris", True) and first(" Tallah", "Tallahassee", True)
+    assert not first(" P", "Paris", True) and first(" F.", "F", True) and not first(" the Paris", "Paris", True)
+    lenders = [{"name": n, "prompt": " ".join(["word"] * size), "hidden": h, "answer": a} for n, size, h, a in
+               (("short", 4, "Peru", "Lima"), ("long", 9, "Cuba", "Havana"), ("same", 12, "France", "Lyon"), ("too", 12, "Gaul", "Paris"))]
+    ours = {"hidden": "France", "answer": "Paris"}
+    assert remove_jspace.pick_lender(model, ours, lenders, 8, 0)["name"] == "long"
+    assert remove_jspace.pick_lender(model, ours, lenders, 11, 0)["name"] == "long"        # none is long enough
+    given_back = remove_jspace.lender_states(model, lenders[0], [5], 7)[5]
+    own = model.run(lenders[0]["prompt"]).residuals[5]
+    assert np.array_equal(given_back, own[[1, 1, 1, 1, 2]]), "same distance from the end, else its first edited place"
 
     # --- Start to end with a model that needs the hidden word for two-step questions only ---
     prompts = remove_jspace.load_prompts()
@@ -360,7 +384,16 @@ def check_remove_jspace():
     answers |= {i["prompt"]: ("one-step", i["answer"]) for i in copied}         # the answer can be copied
     broken = prompts["two-step"][1]["name"]                                     # one twin goes wrong
     answers[copied[1]["prompt"]] = ("one-step", "nonsense")
-    model = ThinkingModel(lens, answers)
+    class Lending(ThinkingModel):
+        """A question read only to lend its words (no new words asked) thinks of something else."""
+        def run(self, prompt, max_new_tokens=0, *more, **named):
+            out = super().run(prompt, max_new_tokens, *more, **named)
+            if not max_new_tokens:
+                out.residuals[20][self.place] = np.random.default_rng(len(prompt)).normal(size=WIDTH * STREAMS)
+            return out
+    model = Lending(lens, answers)
+    model.place = -2                                                            # an inner word holds the hidden word
+    scan_rows = [{"id": i["name"], "prompt": i["prompt"], "clean": {}} for i in prompts["two-step"][:40]]
     # with 8 numbers per stream, several answer spellings would fill nearly the whole space. So all
     # answers share one direction, at a right angle to the hidden word's direction at layer 20
     hidden_side = lens.J(20) @ lens.J(20).T @ lens.unembed[model.hidden]
@@ -376,7 +409,7 @@ def check_remove_jspace():
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
-            remove_jspace.run_all(model, lens, args, report_tests.Trials("fake"))
+            remove_jspace.run_all(model, lens, args, report_tests.Trials("fake"), scan_rows)
             rows = report_tests.Trials("fake").rows
             kinds = {k: [r for r in rows if r.get("kind") == k and "skip" not in r] for k in remove_jspace.KINDS}
             assert [len(kinds[k]) for k in remove_jspace.KINDS] == [8, 8, 8, 8]
@@ -384,16 +417,19 @@ def check_remove_jspace():
             two, right = kinds["two-step"], remove_jspace.is_right
             assert any(r["prompt"].endswith(" ") for r in two), "digits: the space must join the prompt"
             assert not any(right(r, "real heavy") for r in two) and all(right(r, "real light") for r in two)
-            # 3 random directions out of only 8 often hit the hidden word too, the real edit always does
-            assert sum(right(r, "random words heavy") for r in two) >= 2
+            # 3 borrowed directions out of only 8 often hit the hidden word too, the real edit always does
+            assert sum(right(r, "borrowed heavy") for r in two) >= 2
+            hidden_of = {i["name"]: (i["hidden"], i["answer"]) for i in prompts["two-step"]}
+            assert all(not set(hidden_of[r["borrowed from"]]) & {r["hidden word"], r["answer"]} for r in two)
+            assert not any(right(r, "with last word heavy") for r in two)
             assert all(right(r, "real heavy") for k in ("one-step", "answer given") for r in kinds[k])
             for r in two:       # real and shuffled changes are equally large at every layer
                 assert list(r["real light"]["change"]) == ["18", "19"] and len(r["real heavy"]["change"]) == 5
                 for strength in ("heavy", "light"):
                     twin = r[f"shuffled {strength}"]["change"]
                     assert all(abs(r[f"real {strength}"]["change"][l] - v) < 0.01 for l, v in twin.items())
-                assert max(r[e]["share along the answer"] for e in ("real heavy", "random words heavy")) < 1e-4
-            remove_jspace.run_all(None, lens, args, report_tests.Trials("fake"))    # all done: no model needed
+                assert max(r[e]["share along the answer"] for e in ("real heavy", "borrowed heavy")) < 1e-4
+            remove_jspace.run_all(None, lens, args, report_tests.Trials("fake"), scan_rows)    # all done: no model needed
             remove_jspace.summary(rows)
         finally:
             report_tests.ROOT, remove_jspace.STRENGTHS = old_root, old_strengths
@@ -413,6 +449,16 @@ def check_remove_jspace():
     assert rule(10, 28, 12) == "GENERAL DAMAGE" and rule(3, 28, 5) == "TOO STRONG TO TELL"
     assert rule(6, 10, 27) == "FAIL"          # controls hurt nearly as much
     assert rule(25, 30, 30) == "FAIL"         # hardly any effect
+    say = remove_jspace.in_words
+    # the two kinds of FAIL: nothing broke, or it broke together with something else
+    yes_no = lambda borrowed, shuffled: {"real heavy": yes(6), "borrowed heavy": yes(borrowed), "shuffled heavy": yes(shuffled)}
+    named = lambda borrowed, shuffled, given: remove_jspace.not_beaten("heavy", yes_no(borrowed, shuffled), {"real heavy": yes(given)})
+    assert named(10, 28, 27) == ["borrowed"] and named(28, 9, 27) == ["shuffled"] and named(28, 28, 8) == ["answer given"]
+    assert say("FAIL", 0.1, False, True, named(10, 28, 27)) == "FAIL: two step answers broke, but not clearly more than borrowed"
+    assert say("FAIL", 0.1, False, False, ["borrowed"]).startswith("CANNOT BE JUDGED")
+    assert say("FAIL", 0.9, False, False, ["borrowed"]).endswith("did not break two step answers")
+    assert say("FAIL", 0.4, False).startswith("CANNOT BE JUDGED") and say("FAIL", 0.5, True).startswith("FAIL: removing these")
+    assert say("PASS", 0.2, True) == "PASS; the word control was a smaller cut" and say("PASS", 0.9, False) == "PASS"
     print("ok    removing the J-space: the edit, its twin, the answer's score, pairs, saving, resuming, the rule")
 
 
@@ -1500,6 +1546,174 @@ def check_trim_control():
     print("ok    trim control: closest words, equal lengths, answer part whole, same as the scan, the rule")
 
 
+def check_two_step_normal():
+    items = two_step_normal.load_items()
+    # --- The data file: three different words and answers, none in the prompt, nothing Anthropic asks ---
+    theirs = {(q["intermediate"].lower(), q["answer"].lower()) for q in prefix_test.load_questions()}
+    assert len({i["name"] for i in items}) == len(items) == len({i["prompt"] for i in items})
+    for i in items:
+        words, answers = ([i[k].lower() for k in keys] for keys in (("hidden", "word 1", "word 2"), ("answer", "answer 1", "answer 2")))
+        assert len(set(words)) == len(set(answers)) == 3 and (words[0], answers[0]) not in theirs
+        assert not any(len(w) > 2 and w in i["prompt"].lower() for w in words + answers), i["name"]
+        assert not i["prompt"].endswith(" ") and "{" not in i["prompt"]
+
+    agrees = two_step_normal.text_agrees
+    assert agrees(" Lisbon.\n", "Lisbon", True) and agrees("\n\nFour legs", "4", True) and agrees(' "Baton Rouge', "Baton Rouge", True)
+    assert agrees(" Tallah", "Tallahassee", True) and not agrees(" Tallah", "Tallahassee", False)
+    assert agrees(" Baton", "Baton Rouge", True) and not agrees(" 79.", "7", True) and not agrees("", "Lima", True)
+    assert not agrees(" the capital Lisbon", "Lisbon", True) and not agrees(" France", "F", True)
+
+    # --- The list: no kind above 15% ---
+    rows = [{"id": f"{k}/{n}", "kind": k} for k, size in zip("abcdefghij", (30, 25, 12, 10, 10, 9, 8, 6, 4, 2)) for n in range(size)]
+    chosen = two_step_normal.choose(rows)
+    sizes = [sum(c.startswith(k) for c in chosen) for k in "abcdefghij"]
+    assert max(sizes) <= 0.15 * len(chosen) and sizes[5:] == [9, 8, 6, 4, 2] and chosen == two_step_normal.choose(rows)
+    more = sum(min(size, max(sizes) + 1) for size in (30, 25, 12, 10, 10, 9, 8, 6, 4, 2))
+    assert max(sizes) + 1 > 0.15 * more, "one more per kind would be too much"
+
+    # --- Start to end: stopped, continued, and the list only at the end ---
+    class Model(FakeModel):
+        def piece(self, token):
+            return {i: w for w, i in self.words.items()}[token]
+
+        def run(self, prompt, new_words):
+            self.runs += 1
+            item = next(i for i in items if i["prompt"] in prompt)
+            answer = "wrong" if item["hidden"] == "gold" else item["answer"]
+            top = " " if answer[0].isdigit() and not prompt.endswith(" ") else answer if prompt.endswith(" ") else " " + answer
+            first = np.zeros(VOCAB, np.float32)
+            first[self.tokenize(top)[0]] = 20
+            return Namespace(first_logits=first, text=f" {answer}. So", new_tokens=[0] * 4)
+
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT, model = Path(folder), Model()
+        try:
+            for limit in (30, None, None):
+                two_step_normal.run_all(model, Namespace(model="qwen4", limit=limit, n_ctx=128), report_tests.Trials("fake"))
+                rows = report_tests.Trials("fake").rows
+                assert ("(counted)" in {r["id"] for r in rows}) == (limit is None)
+                before, model.runs = model.runs, 0
+            assert before == 0, "a finished run must not ask again"
+            two_step_normal.summary(rows)
+        finally:
+            report_tests.ROOT = old_root
+    assert all(r["usable"] == (r["hidden"] != "gold") for r in rows if "usable" in r)
+    print("ok    two step questions: the file, the text, the list, saving")
+
+
+def check_two_step_swaps():
+    global WIDTH
+    old_width, old_root, WIDTH = WIDTH, report_tests.ROOT, 160          # wide, so that answers and words differ
+    items = two_step_normal.load_items()[::12]
+    by_name = {i["name"]: i for i in items}
+
+    class Model(ThinkingModel):
+        """Holds the hidden word at layer 20. Each answer is as likely as its word is strong there."""
+        def run(self, prompt, new_words=0, edits=None, edit_new_tokens=True):
+            assert not (edits and edit_new_tokens)
+            self.runs += 1
+            tokens, item = self.tokenize(prompt), next(i for i in items if i["prompt"] in prompt)
+            states = {l: np.random.default_rng(l).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+            vector = lambda key: self.lens.unembed[self.tokenize(" " + item[key])[0]]
+            states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (10 * vector("hidden"))
+            clean = {l: h.copy() for l, h in states.items()}
+            for layer, edit in (edits or {}).items():
+                assert 15 <= layer <= 36
+                states[layer] = edit(states[layer], list(range(len(tokens))))
+                assert (states[layer][0] == clean[layer][0]).all(), "the first word must never be edited"
+            reading, scores = self.lens.J(20) @ states[20][-1], np.zeros(VOCAB, np.float32)
+            for word, answer in (("hidden", "answer"), ("word 1", "answer 1"), ("word 2", "answer 2")):
+                for start in answer_starts(self, item[answer]):
+                    scores[start] = reading @ vector(word)
+            return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, new_tokens=[0, 0],
+                             text=" " + max((item[a] for a in ("answer", "answer 1", "answer 2")),
+                                            key=lambda a: scores[answer_starts(self, a)[0]]))
+
+    try:
+        pick, lens = np.random.default_rng(12), FakeLens()
+        lens.matrices = pick.normal(size=(40, WIDTH, WIDTH * STREAMS)).astype(np.float32)
+        words = pick.normal(size=(VOCAB, WIDTH))
+        lens.unembed = (words / np.linalg.norm(words, axis=1, keepdims=True)).astype(np.float32)
+        model = Model(lens, {})
+        normal = [{"id": n, "prompt": i["prompt"], "log p answer": round(log_probability(
+            model.run(i["prompt"]).first_logits, answer_starts(model, i["answer"])), 4)} for n, i in by_name.items()]
+        names = list(by_name)
+        normal.append({"id": "(counted)", "names": names[:20]})
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT, old_load = Path(folder), two_step_swaps.load_items
+            two_step_swaps.load_items = lambda: items
+            try:
+                args = Namespace(model="qwen4", limit=3, n_ctx=128)
+                two_step_swaps.run_all(model, lens, args, report_tests.Trials("try"), normal)
+                tried = [r for r in report_tests.Trials("try").rows if "versions" in r]
+                two_step_swaps.summary(report_tests.Trials("try").rows, normal, None, True)
+                args.limit, model.runs = None, 0
+                two_step_swaps.run_all(model, lens, args, report_tests.Trials("full"), normal)
+                assert model.runs == 9 * 20
+                rows = report_tests.Trials("full").rows
+                print("--- half done:")
+                two_step_swaps.summary(rows[:11], normal, None, False)
+                print("--- all done:")
+                two_step_swaps.summary(rows, normal, None, False)
+            finally:
+                two_step_swaps.load_items = old_load
+        used = [r for r in rows if "versions" in r]
+        assert [r["id"] for r in used] == names[:20] and not {r["id"] for r in tried} & set(names[:20])
+        assert (two_step_swaps.d_measure(used, two_step_swaps.SWAPS) > 1).all(), "every swap goes to its own answer"
+        size = lambda r, v: np.array(list(r["versions"][v]["change"].values()))
+        for r in used:
+            assert np.allclose(size(r, "swap 1"), size(r, "swap 1, twin"), atol=0.01)
+            assert np.allclose(size(r, "swap 1, trimmed"), size(r, "swap 1, trimmed, twin"), atol=0.01)
+            assert all((size(r, f"{v}, trimmed") <= size(r, v) + 1e-3).all() for v in ("swap 1", "swap 2", "unrelated"))
+            own = {w.lower() for text in [*r["swap words"], *r["answers"], r["hidden"]] for w in text.split()}
+            assert r["unrelated word"].lower() not in own and list(r["versions"]) and set(r["versions"]) == set(two_step_swaps.VERSIONS)
+            assert r["versions"]["swap 1"]["on top"] == "1" and r["clean"]["on top"] == "old"
+            assert r["versions"]["swap 1"]["gives"] == "1" and r["clean"]["gives"] == "old"
+        run = lambda text: Namespace(first_logits=np.eye(VOCAB, dtype=np.float32)[model.tokenize("3")[0]], text=text, new_tokens=[0] * 6)
+        starts, texts = {"old": [0], "1": model.tokenize("3")[:1], "2": [1]}, {"old": "81", "1": "33", "2": "49"}
+        gives = lambda text: two_step_swaps.measured(model, run(text), starts, texts)["gives"]
+        assert gives("33. So") == "1" and gives("39. So") is None, "all digits must be right"
+    finally:
+        WIDTH, report_tests.ROOT = old_width, old_root
+
+    # --- D by hand: the old answer and damage that both swaps do do not count ---
+    def made(n=120, whole=2, trimmed=2, low_whole=None, bad_kinds=0, words=60, n_low=60, noise=0.5, n_very=40, very_whole=None):
+        rows, luck = [], np.random.default_rng(5)
+        for i in range(n):
+            is_low, is_very = i < n_low, i < min(n_low, n_very)
+            push = (very_whole if is_very and very_whole is not None else whole if low_whole is None or not is_low else low_whole) * (-0.2 if i % 10 < bad_kinds else 1)
+            def run(lead):
+                damage = luck.normal() * 3
+                return {"log p": {"old": -9.0, "1": damage + lead + noise * luck.normal(), "2": damage}}
+            rows.append({"kind": f"k{i % 10}", "hidden": f"w{i % words}", "overlap": 0.01 if is_very else 0.1 if is_low else 0.5, "versions": {
+                "swap 1": run(push), "swap 2": run(-push), "swap 1, trimmed": run(trimmed), "swap 2, trimmed": run(-trimmed)}})
+        return rows
+    assert abs(two_step_swaps.d_measure(made(noise=0), two_step_swaps.SWAPS) - 2).max() < 1e-9
+    def rule(hurts=False, **numbers):
+        found = two_step_swaps.apply_rule(made(**numbers), hurts)
+        return found["right word"], found["through the word"]
+    assert rule()[0].startswith("RIGHT WORD ACTS") and rule()[1].startswith("THROUGH THE WORD: ") and "mostly" in rule()[1]
+    assert rule(trimmed=0)[1].startswith("PARTLY SHOWN: only road b") and "a small part" in rule(trimmed=0)[1]
+    assert "road a cannot be judged" not in rule(trimmed=0)[1]
+    assert rule(hurts=True, trimmed=0)[1].startswith("THROUGH THE WORD: the model goes on from the swapped word (by road b alone")
+    # LOW alone is not enough: the VERY LOW questions must show it too
+    assert rule(very_whole=0, low_whole=6)[1].startswith("PARTLY SHOWN: road b passes and road a, but for road b a small overlap")
+    assert "too few VERY LOW" in rule(n_very=20)[1] and rule(n_very=20)[1].startswith("PARTLY SHOWN")
+    assert rule(hurts=True, trimmed=0, very_whole=0, low_whole=6)[1].startswith("PARTLY SHOWN: road b passes, but")
+    assert "only road b" in rule(trimmed=0, n_very=20)[1] and "too few VERY LOW" in rule(trimmed=0, n_very=20)[1]
+    assert "only road a" in rule(low_whole=0, very_whole=0)[1] and "road b failed" in rule(low_whole=0, very_whole=0)[1]
+    assert "road b cannot be judged" in rule(low_whole=0, very_whole=0, n_low=30)[1]
+    assert "NOT SHOWN" in rule(low_whole=0, trimmed=0)[1] and rule(low_whole=0, trimmed=0, whole=5)[0].startswith("RIGHT")
+    assert rule(bad_kinds=2)[0].startswith("RIGHT") and rule(bad_kinds=3)[0].startswith("NOT SHOWN")
+    assert rule(whole=0)[0].endswith("any effect is small") and rule(whole=0)[1].startswith("no claim")
+    assert rule(whole=0, n=70)[0].startswith("CANNOT") and rule(whole=0, words=30)[0].startswith("CANNOT")
+    # one hidden word with many questions counts as one
+    low, high = two_step_swaps.grouped_interval(np.repeat([0.0, 1.0], 50), np.repeat(["a", "b"], 50))
+    assert low == 0 and high == 1
+    print("ok    two step swaps: 9 runs, own answers, lengths, nothing shown before the end, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1524,6 +1738,8 @@ def main():
     check_two_tasks()
     check_english_words()
     check_trim_control()
+    check_two_step_normal()
+    check_two_step_swaps()
     print("PASS")
 
 
