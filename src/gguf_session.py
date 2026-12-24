@@ -40,7 +40,7 @@ class RunResult:
 class GGUFSession:
     """One loaded GGUF model plus its llama.cpp context."""
 
-    def __init__(self, model_path, n_ctx=1024, n_threads=None):
+    def __init__(self, model_path, n_ctx=1024, n_threads=None, repack=False):
         self.api = api = llama_ffi.load()
         # llama.cpp prints hundreds of loading lines; keep only warnings (3) and errors (4)
         self._log = llama_ffi.LogCallback(
@@ -51,6 +51,10 @@ class GGUFSession:
         # --- Load the weights (CPU only) ---
         mparams = api.llama_model_default_params()
         mparams.n_gpu_layers = 0
+        # Repacking keeps a second, rearranged copy of weights in RAM. For Qwen 4 on this laptop
+        # that meant 9.0 GB instead of 1.7 GB, and slower runs. It also shifts scores slightly,
+        # so results from before 2026-12-24 (repack on) differ a little.
+        mparams.use_extra_bufts = repack
         self.model = api.llama_model_load_from_file(str(model_path).encode(), mparams)
         if not self.model:
             raise RuntimeError(f"llama.cpp could not load {model_path}")
@@ -175,6 +179,7 @@ class GGUFSession:
     def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
         """Read a prompt (catching all layers), then greedily write up to max_new_tokens.
 
+        prompt: text, or a list of token ids.
         edits: {layer: fn(h, positions) -> new h}. They act on the prompt, and also on
         each new token if edit_new_tokens is True.
         watch: extra llama.cpp tensor names to copy during the prompt, e.g.
@@ -186,7 +191,7 @@ class GGUFSession:
         self._watch, self._extra = tuple(watch), {}
 
         # --- The prompt: catch every layer ---
-        tokens = self.tokenize(prompt)
+        tokens = self.tokenize(prompt) if isinstance(prompt, str) else list(prompt)
         self._capture = True
         self._decode(tokens, 0)
         self._capture = False
@@ -208,6 +213,22 @@ class GGUFSession:
         result.text = "".join(self.piece(t) for t in result.new_tokens)
         self._edits = {}
         return result
+
+    def run_two_parts(self, first, second, edits=None):
+        """Read `first`, then `second` right after it. Returns (scores, scores): the
+        next-word scores at the end of each part. One pass, so it costs about one run.
+
+        first, second: lists of token ids. edits: as in run(), on both parts.
+        """
+        self.api.llama_memory_clear(self.api.llama_get_memory(self.ctx), True)
+        self._edits = dict(edits or {})
+        try:
+            self._decode(first, 0)
+            first_scores = self._last_logits()
+            self._decode(second, len(first))
+            return first_scores, self._last_logits()
+        finally:
+            self._edits = {}
 
     def close(self):
         self.api.llama_free(self.ctx)
