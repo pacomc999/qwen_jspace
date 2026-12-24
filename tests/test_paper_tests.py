@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import language_swap  # noqa: E402
 import active_words  # noqa: E402
+import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
 import j_against_logit  # noqa: E402
@@ -28,6 +29,7 @@ import report_tests  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
+import two_tasks  # noqa: E402
 import where_it_acts  # noqa: E402
 import workspace_layers  # noqa: E402
 from experiment_tools import (answer_starts, final_rows, log_probability, logit_directions, plain, recorded,  # noqa: E402
@@ -1168,6 +1170,177 @@ def check_where_it_acts():
     print("ok    where it acts: same numbers as the scan, sizes, the rule")
 
 
+def check_two_tasks():
+    load = lambda name: json.loads((report_tests.PROMPTS / name).read_text(encoding="utf-8"))
+    data, more = load("dual-task.json"), load("directed-modulation.json")["carrier_sentences"]
+    tasks, pairs = two_tasks.load_tasks(data), two_tasks.load_pairs(data)
+    assert tasks["sum citrus"]["ask"] == "evaluating 3^2 - 2" and tasks["sum citrus"]["words"] == ["7", "seven"]
+    assert {n for n, t in tasks.items() if t.get("stands in the sum")} == {
+        "sum " + k for k in ("farm", "gems", "body", "vegetables", "cards", "trees", "emotions")}
+    sentences = two_tasks.choose_sentences(data, more, tasks)
+    assert len(sentences) == 3 and sentences[0] == data["carrier_sentence"] and len(set(sentences)) == 3
+    runs = two_tasks.list_runs(pairs, 3)
+    assert len(runs) == 3 * (1 + 21 + 21 + 42 + 20) == len({two_tasks.run_name(*x) for x in runs})
+
+    # --- A model that puts a concept on tokens 0 to 5, a sum on 4 to 7 alone but on 6 and 7 with a concept ---
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+
+    def plant(model, tokens, states):
+        text = "".join({i: w for w, i in model.words.items()}[t] for t in tokens)
+        reply = max(i for i, t in enumerate(tokens) if t == model.words["\n\n"]) + 1
+        asked = text.split("Concentrate on")[1] if "Concentrate on" in text else ""
+        here = [n for n, task in tasks.items() if f" {task['ask']} " in asked]
+        for name in here:
+            is_sum = name.startswith("sum")
+            places = range(0, 6) if not is_sum else range(6, 8) if len(here) > 1 else range(4, 8)
+            layer = 28 if name == min(here) else 32            # each task has its own layer
+            word = lens.unembed[model.tokenize(tasks[name]["words"][0])[0]]
+            states[layer][[reply + p for p in places]] = np.linalg.pinv(lens.J(layer)) @ (99 * word)
+
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            args = Namespace(model="qwen4", limit=None, n_ctx=192)
+            model, trials = FakeModel(plant), lambda: report_tests.Trials("fake")
+            two_tasks.run_all(model, lens, args, trials(), data, more)
+            first = trials().rows
+            trials().path.write_text("\n".join(trials().path.read_text(encoding="utf-8").splitlines()[:-5]) + "\n", encoding="utf-8")
+            two_tasks.run_all(model, lens, args, trials(), data, more)
+            rows = trials().rows
+            two_tasks.summary(rows, data)
+        finally:
+            report_tests.ROOT = old_root
+    results = two_tasks.Results(rows)
+    assert len(results.top) == 315 == len(two_tasks.Results(first).top)
+    pair = pairs["concept and sum"][0]
+    concept, answer = (results.present(0, pair, t) for t in pair)
+    assert concept[:6].all() and answer[6:8].all(), (concept, answer)
+    found = [[{**results.measure(p, [0, 1, 2]), "clear": True} for p in pairs[k]] for k in pairs]
+    assert min(m["co"] for m in found[0]) > 0.7
+    assert two_tasks.column(found[1], "D").mean() < -0.1 and two_tasks.column(found[1], "D2").mean() < 0
+
+    # --- The rule on made-up numbers ---
+    pick = np.random.default_rng(9)
+    def rule(two, sums, d2=-0.1, alone=0.5, floor=0.0, empty=0, clear_co=None, spread=0.05):
+        def made(n, co, control, empty=0):
+            return [{"co": (co if i % 3 or clear_co is None else clear_co) + spread * pick.normal(), "control": control,
+                     "D2": d2 + 0.03 * pick.normal(), "tokens": [0 if i < empty else 5, 5], "clear": i % 3 == 0,
+                     "alone": np.full(2, alone) + 0.02 * pick.normal(size=2), "floor": np.full(2, floor)} for i in range(n)]
+        return two_tasks.apply_rule(made(10, *two), made(21, *sums, empty))[0]
+    paper = ((0.46, 0.53), (0.09, 0.29))
+    assert rule(*paper).startswith("REPLICATES") and "avoid" in rule(*paper) and "weaken" in rule(*paper, d2=0.0)
+    assert rule((0.10, 0.30), (0.09, 0.29)).startswith("PARTLY")
+    assert rule((0.46, 0.53), (0.27, 0.29)).startswith("FAILED")
+    unsure = "CANNOT BE JUDGED: exclusion not shown, but an effect"
+    assert rule(*paper, clear_co=0.35).startswith(unsure) and rule((0.46, 0.53), (0.18, 0.29), spread=0.2).startswith(unsure)
+    assert rule((0.46, 0.53), (0.02, 0.02), spread=0.001).startswith("CANNOT BE JUDGED: control only 0.02")
+    assert all(rule(*paper, **bad).startswith("CANNOT BE JUDGED") for bad in ({"alone": 0.1, "floor": 0.1}, {"empty": 12}))
+    print("ok    two tasks: the runs, the words, presence per token, saving, the rule")
+
+
+class ForeignModel(ThinkingModel):
+    """Holds the English answer word at layer 20; its foreign answer follows the stronger English word there."""
+
+    def __init__(self, lens, wrong):
+        super().__init__(lens, {})
+        self.items = english_words.with_partners(self, english_words.load_items())
+        self.wrong = wrong                         # items it gets wrong without an edit
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
+        assert not (edits and edit_new_tokens), "edits must stay on the prompt"
+        self.runs += 1
+        tokens, example = self.tokenize(prompt), english_words.PAPER
+        item = next((i for i in self.items if i["prompt"] == prompt), None) or {
+            "name": "", "english": "big", "new english": "long", "answer": example["old"], "new answer": example["new"]}
+        src, dst = (self.lens.unembed[self.tokenize(" " + item[k])[0]] for k in ("english", "new english"))
+        noise = np.random.default_rng(len(tokens))
+        states = {l: noise.normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+        states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (10 * src)
+        clean = {l: h.copy() for l, h in states.items()}
+        for layer, edit in (edits or {}).items():
+            states[layer] = np.asarray(edit(states[layer], list(range(len(tokens)))))
+            assert (states[layer][0] == clean[layer][0]).all(), "the first token must never be edited"
+        scores = np.zeros(VOCAB, np.float32)
+        scores[self.tokenize(item["answer"])[0]] = 20
+        scores[self.tokenize(item["new answer"])[0]] = 20 - 5 + self.lens.J(20) @ states[20][-1] @ (dst - src) / 2 + 5 * (src @ src - src @ dst)
+        if item["name"] in self.wrong:
+            scores[self.tokenize("nonsense")[0]] = 99
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, text=" text")
+
+
+def check_english_words():
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    items = english_words.load_items()
+    assert len(items) == 107 and {"español", "français"}.isdisjoint({i["language"] for i in items})
+
+    # --- Two word pairs at once: single strength exchanges the amounts exactly ---
+    words = english_words.WordDirections(lens, [20], [1, 2, 3, 4])
+    assert np.allclose(words.concept(20, 3), lens.concept(20, 3), atol=1e-5)
+    h = rng.normal(size=(5, WIDTH * STREAMS)).astype(np.float32)
+    out = english_words.pairs_swap(words, [(1, 2), (3, 4)], [20], {20: h}, 1)[20](h, list(range(5)))
+    amounts = np.linalg.pinv(np.stack([lens.concept(20, t) for t in (1, 2, 3, 4)], axis=1))
+    assert np.allclose((out @ amounts.T)[1:], (h @ amounts.T)[1:, [1, 0, 3, 2]], atol=1e-3) and (out[0] == h[0]).all()
+
+    # --- Start to end: few usable items of the same kind, then many ---
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            args = Namespace(model="qwen4", limit=None, n_ctx=128)
+            model = ForeignModel(lens, set())
+            for name, n_wrong in (("many", 3), ("few", None)):
+                same = [i["name"] for i in model.items if i["same kind"]]
+                model.wrong = set(same[:n_wrong] if n_wrong else same[10:] + [i["name"] for i in model.items if not i["same kind"]][8:])
+                english_words.run_all(model, lens, args, report_tests.Trials(name))
+            before = model.runs
+            english_words.run_all(model, lens, args, report_tests.Trials("few"))
+            assert model.runs == before, "a finished test must not run anything again"
+            many, few = (report_tests.Trials(name).rows for name in ("many", "few"))
+            english_words.summary(many)
+        finally:
+            report_tests.ROOT = old_root
+    choice = [next(r for r in rows if r["id"] == "(choice)") for rows in (many, few)]
+    assert choice[0]["only partners of the same kind"] and choice[0]["usable, same kind"] == len(same) - 3
+    assert not choice[1]["only partners of the same kind"] and choice[1]["usable"] == len(choice[1]["names"]) == 18
+    by_name = {i["name"]: i for i in items}
+    used = [r for r in many if r["id"].startswith("swap")]
+    size = lambda r, version: np.array(list(r["versions"][version]["change"].values()))
+    for r in used:
+        assert by_name[r["name"]]["kind"] == r["kind"] and r["english"] != r["new english"]
+        assert np.allclose(size(r, "real"), size(r, "shuffled"), atol=0.01)
+        assert np.allclose(size(r, "answer removed"), size(r, "answer removed, shuffled"), atol=0.01)
+        assert ("third language" in r["versions"]) == bool(r["third"])
+        if r["third"]:
+            assert r["third"][0] != r["language"]
+            assert np.allclose(size(r, "third language, equal length"), size(r, "real"), rtol=0.01)
+    assert sum(bool(r["third"]) for r in used) > 5
+    assert english_words.gain(used).mean() > 3 and english_words.gain(used, "real", "unrelated").mean() > 1
+    example = next(r for r in many if r["id"] == "paper example")
+    assert example["right without an edit"] and len(example["versions"]) == 8
+
+    # --- The rule on made-up numbers ---
+    p = english_words.grouped_p
+    assert p(np.ones(20), np.arange(20)) < 0.001 and p(np.ones(20), np.arange(20) // 10) > 0.4      # 20 items, 2 groups
+    pick = np.random.default_rng(4)
+    def rule(real, removed, unrelated=0, left=0.9, n=24, answers=12, bad_languages=0):
+        def made(i):
+            language = english_words.BIG_LANGUAGES[i % 4]
+            sign = -0.1 if i % 4 < bad_languages else 1
+            run = lambda x, size=1: {"log p new": sign * x + 0.2 * pick.normal(), "log p old": 0, "change": {"15": size}}
+            return {"english": f"word {i % answers}", "language": language, "clean": {"log p new": 0, "log p old": 0}, "versions": {
+                "real": run(real), "shuffled": run(0), "unrelated": run(unrelated), "answer removed": run(removed, left),
+                "answer removed, shuffled": run(0, left)}}
+        return english_words.apply_rule([made(i) for i in range(n)])[0]
+    assert rule(4, 3) == "REPLICATES" and rule(4, 0).startswith("PARTLY: SWAPS, but")
+    assert rule(4, 0, left=0.6).endswith("cannot be judged") and rule(4, 3, unrelated=4).startswith("FAILED")
+    assert rule(4, 3, bad_languages=2).startswith("FAILED") and rule(4, 3, bad_languages=1) == "REPLICATES"
+    assert rule(4, 3, n=14).startswith("CANNOT") and rule(4, 3, answers=7).startswith("CANNOT")
+    print("ok    English words: partners, third language, choice before swaps, two pairs at once, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1189,6 +1362,8 @@ def main():
     check_many_functions()
     check_four_streams()
     check_where_it_acts()
+    check_two_tasks()
+    check_english_words()
     print("PASS")
 
 

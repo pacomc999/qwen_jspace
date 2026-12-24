@@ -390,6 +390,9 @@ def summary(rows):
             print(f"  beyond {what:<20} {fall({0: two[real]}, 0) - fall({0: other}, 0):+.0%}, "
                   f"exact McNemar p {mcnemar(two[real], other):.4f}")
         print(f"RULE ({strength}): {verdict}" + ("" if full else "  (not final: fewer prompts than planned)"))
+        apart = fall({0: two[real]}, 0) - fall({0: given[real]}, 0)
+        if verdict == "FAIL" and apart >= 0.25 - 1e-9 and mcnemar(two[real], given[real]) >= 0.025:
+            print(f"  beyond {GIVEN}: in the expected direction, not certain")
         if used["one-step"] and fall(two, real) >= 0.40 and \
                 abs(fall(two, real) - fall(main_score["one-step"], real)) <= 0.20 + 1e-9:
             print("  beside it: recall of facts too, not only two step reasoning")
