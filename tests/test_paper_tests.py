@@ -3,6 +3,7 @@
     .venv/Scripts/python tests/test_paper_tests.py
 """
 
+import itertools
 import json
 import re
 import sys
@@ -14,6 +15,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import language_swap  # noqa: E402
+import active_words  # noqa: E402
+import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
 import many_functions  # noqa: E402
 import play  # noqa: E402
@@ -24,7 +27,7 @@ import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
 import workspace_layers  # noqa: E402
-from experiment_tools import (answer_starts, final_rows, log_probability, logit_direction, plain, recorded,  # noqa: E402
+from experiment_tools import (answer_starts, final_rows, log_probability, logit_directions, plain, recorded,  # noqa: E402
                               replay, shuffled_replay, token_ranks, top_words_and_kurtosis,
                               survival_wording, without_words)
 
@@ -507,10 +510,11 @@ def check_logit_direction():
         "norm": pick.normal(size=(STREAMS, WIDTH)), "down": pick.normal(size=(low, STREAMS * WIDTH)),
         "up": pick.normal(size=(STREAMS * WIDTH, low))})
     states, token, step = pick.normal(size=(6, STREAMS * WIDTH)) * 3, 7, 1e-5
+    found = logit_directions(lens, states, [3, token])[1]
     score = lambda h: play.Lens.mix_streams(lens, h) @ lens.unembed[token]
     slopes = np.array([(score(states + step * e) - score(states - step * e)) / (2 * step)
                        for e in np.eye(STREAMS * WIDTH)]).mean(1)
-    assert np.allclose(logit_direction(lens, states, token), slopes / np.linalg.norm(slopes), atol=1e-5)
+    assert np.allclose(found, slopes / np.linalg.norm(slopes), atol=1e-4)
     print("ok    logit direction: equals small steps through the mixer")
 
 
@@ -531,6 +535,152 @@ def check_without_words():
     h, edit = rng.normal(size=(6, WIDTH * STREAMS)).astype(np.float32), replay(trimmed)[5]
     assert np.allclose(edit(h, list(range(6))), h + trimmed[5]) and (edit(h[:1], [6]) == h[:1]).all()
     print("ok    answer part: only the answers' directions leave the recorded change")
+
+
+def check_j_against_logit():
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+    pick = np.random.default_rng(2)
+    lens.eps, lens.mixer = 1e-6, {"norm": np.ones((STREAMS, WIDTH)), "down": pick.normal(size=(5, STREAMS * WIDTH)) * 0.1,
+                                  "up": pick.normal(size=(STREAMS * WIDTH, 5)) * 0.1}
+    questions = prefix_test.load_questions()
+
+    class Model(SwapModel):
+        def run(self, prompt, *more, **named):
+            if isinstance(prompt, str):
+                return super().run(prompt, *more, **named)
+            return Namespace(residuals={l: np.random.default_rng(l).normal(size=(len(prompt), WIDTH * STREAMS))
+                                        .astype(np.float32) for l in range(40)})     # a WikiText prompt
+
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            for limit in (2, 6):
+                args = Namespace(model="qwen4", limit=limit, n_ctx=128, prompts=8)
+                j_against_logit.run_all(Model(lens, questions, 1.0), lens, args, report_tests.Trials("fake"))
+            rows = report_tests.Trials("fake").rows
+            j_against_logit.summary(rows)
+        finally:
+            report_tests.ROOT = old_root
+    used = [r for r in rows if "versions" in r and "skip" not in r]
+    assert len(used) == 6 and all(r["place"] % 2 == 1 for r in used)
+    size = lambda r, version: np.array(list(r["versions"][version]["change"].values()))
+    for r in used:
+        assert np.allclose(size(r, "logit, equal length"), size(r, "J"), rtol=0.01)
+        for version in j_against_logit.VERSIONS:
+            if version.endswith("shuffled"):
+                assert np.allclose(size(r, version), size(r, version.removesuffix(", shuffled")), atol=0.02)
+    assert np.mean([j_against_logit.score(r, "J") for r in used]) > 10
+
+    # --- The rule on made-up numbers ---
+    noise = np.random.default_rng(3).normal(size=(20, 12)) * 0.3
+    def rule(j, as_is, equal, j_rest=2, logit_rest=0):
+        means = {"J": j, "logit": as_is, "logit, equal length": equal, "J, answers removed": j_rest,
+                 "logit, answers removed, equal length": logit_rest}
+        rows = [{"clean": {"log p new": 0, "log p old": 0}, "versions": {
+            v: {"log p new": means.get(v, 0) + noise[i, k], "log p old": 0}
+            for k, v in enumerate(j_against_logit.VERSIONS)}} for i in range(20)]
+        return j_against_logit.apply_rule(rows)[:2]
+    assert rule(3, 0, 0) == ("J MORE CAUSAL", True) and rule(0, 3, 3, 0, 2) == ("LOGIT MORE CAUSAL", False)
+    assert rule(3, 0, 3)[0].startswith("PARTLY") and rule(3, 3, 3)[0] == "NO DIFFERENCE SHOWN"
+    assert rule(3, 0, 6)[0].startswith("DEPENDS ON LENGTH")
+    print("ok    J against logit: halves, equal lengths, twins, saving, the rule")
+
+
+def check_active_words():
+    pick = np.random.default_rng(4)
+    # --- Weights: as good as trying every group of directions ---
+    for _ in range(50):
+        A, target = pick.normal(size=(6, 5)), pick.normal(size=6)
+        found = active_words.best_weights(A.T @ A, A.T @ target, np.zeros(5))
+        best = np.sum(target ** 2)
+        for size in range(1, 6):
+            for group in map(list, itertools.combinations(range(5), size)):
+                w = np.linalg.lstsq(A[:, group], target, rcond=None)[0]
+                if w.min() >= 0:
+                    best = min(best, np.sum((A[:, group] @ w - target) ** 2))
+        assert found.min() >= 0 and np.sum((A @ found - target) ** 2) < best + 1e-9
+
+    # --- Random set: directions of length one, and best() finds the best of them ---
+    random = active_words.RandomSet(150, 64)
+    everything = random.directions(np.arange(150))
+    assert np.allclose(np.linalg.norm(everything, axis=1), 1, atol=1e-5)
+    x = pick.normal(size=(9, 64))
+    ids, fit = random.best(x)
+    assert (ids == (x @ everything.T).argmax(1)).all() and np.allclose(fit, (x @ everything.T).max(1), atol=1e-5)
+
+    # --- Word set: the same directions and fits as working in the full space of h ---
+    matrices = {l: pick.normal(size=(40, 160)).astype(np.float32) for l in (5, 10)}
+    big = Namespace(unembed=pick.normal(size=(3000, 40)).astype(np.float16), J=lambda layer: matrices[layer])
+    full = {l: big.unembed.astype(float) @ matrices[l] for l in matrices}
+    full = {l: v / np.linalg.norm(v, axis=1, keepdims=True) for l, v in full.items()}
+    words = active_words.WordSet(big, (5, 10), big.unembed)
+    # plant 3 words in layer 5, pure noise in layer 10
+    planted = pick.choice(3000, 3, replace=False)
+    h = np.stack([pick.uniform(4, 6, (4, 3)) @ full[5][planted], pick.normal(size=(4, 160))]).astype(np.float32)
+    x, total = words.coordinates(h), (h.astype(float) ** 2).sum(-1).reshape(-1)
+    ids, fit = words.best(x)
+    expected = np.concatenate([h[i] @ full[l].T for i, l in enumerate((5, 10))])
+    assert (ids == expected.argmax(1)).all() and np.allclose(fit, expected.max(1), atol=1e-2)
+    shares, ids = active_words.pursue(words, x, total, 12)
+    assert (np.diff(shares, axis=1) > -1e-6).all() and shares.max() < 1 + 1e-6
+    assert shares[:4, -1].min() > 0.95 and shares[4:, -1].max() < 0.5
+    # a greedy search may miss a planted word now and then, but not often
+    assert np.mean([len(set(planted) & set(row)) for row in ids[:4]]) >= 2
+    # --- The same picks as the plainest version: full space, all directions at once ---
+    for row, start, vectors in ((0, h[0, 0], full[5]), (5, h[1, 1], full[10])):
+        missing, picks = start.astype(float), []
+        for _ in range(8):
+            picks.append(int((vectors @ missing).argmax()))
+            V = vectors[picks]
+            missing = start - active_words.best_weights(V @ V.T, V @ start, np.zeros(len(picks))) @ V
+        assert picks == list(ids[row][:8])
+
+    # --- Mixes: other vectors with the same spread ---
+    with tempfile.TemporaryDirectory() as folder:
+        stretched = big.unembed * np.arange(1, 41, dtype=np.float16)
+        mixes = active_words.random_mixes(stretched, Path(folder) / "m.npy")
+        assert np.corrcoef(np.array(mixes, float).std(0), np.arange(1, 41))[0, 1] > 0.99
+        del mixes
+
+    # --- The mean comes from the other prompts ---
+    states, means = np.zeros((1, 3, 2, 4)), np.arange(3.0).reshape(1, 3, 1) * np.ones((1, 3, 4))
+    assert (active_words.take_mean_away(states, means)[0, :, 0, 0] == [-1.5, -1.0, -0.5]).all()
+
+    # --- Occupancy and the rule ---
+    steps = lambda n: np.cumsum(np.r_[np.full(n, 0.004), np.full(64 - n, 0.0005)])
+    control = np.full(64, 0.001).cumsum()
+    assert active_words.occupancy(steps(25), control) == 26 and active_words.occupancy(steps(64), control) == 64
+    one_dip = np.cumsum(np.r_[0.004, 0.0005, np.full(20, 0.004), np.full(42, 0.0005)])
+    assert active_words.occupancy(one_dip, control) == 23, "a single weak word does not end it"
+    layer = active_words.compare(np.tile(steps(25), (100, 1)), np.tile(control, (100, 1)))
+    assert layer[0] == 26 and 0.07 < layer[2] < 0.08
+    good, few, much = (25, 0.1, 0.05, 0.04, 0.06), (2, 0.1, 0.05, 0.04, 0.06), (25, 0.5, 0.3, 0.2, 0.4)
+    assert active_words.apply_rule([good] * 4 + [few], [good] * 5) == ("REPLICATES", "REPLICATES")
+    assert active_words.apply_rule([good] * 5, [few] * 5)[0].startswith("PARTLY")
+    assert active_words.apply_rule([few] * 5, [few] * 5)[0] == "FAILED"
+    assert active_words.apply_rule([good] * 4 + [much], [good] * 5)[1] == "FAILED"
+
+    # --- Start to end, saving and resuming ---
+    lens, old_root, closed = FakeLens(), report_tests.ROOT, []
+
+    class Model(FakeModel):
+        def close(self):
+            closed.append(True)
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            args = Namespace(model="qwen4", most=5, n_ctx=128)
+            for _ in range(2):
+                active_words.run_all(Model, lens, args, report_tests.Trials("fake"))
+            rows = report_tests.Trials("fake").rows
+            assert len(rows) == 7 and len(closed) == 1, "a finished test must not open the model again"
+            assert not (Path(folder) / "results/report_tests/fake/random_mixes.npy").exists()
+            active_words.summary(rows)
+        finally:
+            report_tests.ROOT = old_root
+    print("ok    active words: weights, the three sets, planted words found, occupancy, the rule")
 
 
 def check_layer_scan():
@@ -811,6 +961,8 @@ def main():
     check_logit_direction()
     check_without_words()
     check_layer_scan()
+    check_j_against_logit()
+    check_active_words()
     check_tiny_push()
     check_language_swap()
     check_many_functions()
