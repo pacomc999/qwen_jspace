@@ -24,27 +24,38 @@ represented by words for what they do, not by their name.
 Readings per run, both lenses on the same residual stream:
     J-lens       W_U (J_l h)         the paper's lens
     logit lens   W_U mix(h)          the same h read as the last layer would read it
-Cells: layers 0, 2, ... 38 at two places, 70% of the way through the sequence and the last letter.
-The reading costs about 7 seconds a run, the model's own pass more.
+Cells: layers 14 to 38 in steps of 2, at five places along the sequence: 10, 25, 50, 75 and 100% of it.
+The earlier layers are left out of the score; the picture keeps them. The paper reads avGFP at the letters
+"ft", which in avGFP stand at letters 8 and 9, so the early places matter. The reading costs about 10
+seconds a run, the model's own pass more.
 Score of a word set on a run: the best rank any of its words reaches in any cell (1 = the lens's top word).
 
 Controls:
-    shuffled     each sequence with its letters shuffled, 2 draws, fixed seed: the same letters, no protein
+    shuffled     each sequence with its letters shuffled, fixed seed: the same letters, no protein.
+                 2 draws, but avGFP gets 19, because the paper's claim is about this one
     other        the 8 other sequences: a word set must not fit them as well
     logit lens   the same cells, read without J
     named        the model is also asked openly which protein each sequence is. If it cannot name avGFP,
                  a missing readout says nothing about the lens
 
-RULE, fixed before any run:
-  A protein HITS if its own words reach their best rank on its own real sequence: better than on each of the
-  8 other real sequences and better than on both shuffles of its own. By chance that happens for 1 protein in
-  9, so 4 or more hits of 9 is p < 0.02 (binomial).
-  4 or more hits         THE LENS READS THE PROTEIN'S FUNCTION
-  fewer                  NOTHING SEEN
-  Added: "the logit lens does the same" if the logit lens hits at least as often, and "the model cannot name
-  avGFP" if the open question fails there.
-  avGFP alone is reported as an anecdote, with its top words by layer, whatever the count says. One protein
-  cannot carry a verdict, in the paper no more than here.
+RULE, fixed before any run (private_notes/session_log.md, "Protein test"):
+  avGFP, its own verdict, since the paper's example and the question are about it:
+  READ         its words reach rank 25 or better, better than on all 19 shuffles of its own letters and
+               better than on all 8 other sequences
+  NOT READ     anything else. Then, if the model cannot name avGFP when asked openly: "a missing readout
+               says nothing about the lens"
+  The 9 proteins together. A protein HITS if its own words reach their best rank on its own real sequence:
+  better than on each of the 8 other real sequences and better than on its first 2 shuffles (avGFP's other
+  17 shuffles are not used here, so every protein is treated alike). By chance that happens for at most 1
+  protein in 9, so 4 or more hits of 9 is p = 0.012 (binomial).
+  4 or more hits, 4 or more of them at rank 25 or better    THE LENS READS THE FUNCTION
+  4 or more hits, fewer than 4 at rank 25 or better         A TRACE, too weak to read
+  fewer                                                     NOT SHOWN, with the number of hits
+  Both lenses are read the same way and both are printed, but nothing here says that one beats the other:
+  that would need a test of its own.
+  If the count needs collagen or spider silk to reach 4, it is said: both are repeats whose pattern alone
+  can give them away.
+  Beside it, no verdict: avGFP's top words layer by layer, an anecdote, as in the paper's figure.
 
 Every run is saved at once in results/report_tests/; run again to continue, --summary to only print the
 totals. No numbers are printed before every run is done. --limit N is a quick try on N proteins without
@@ -54,6 +65,7 @@ shuffles; give it a --tag.
 import argparse
 import json
 import random
+import re
 import sys
 import time
 import urllib.request
@@ -81,10 +93,25 @@ PROTEINS = {
     "P0DUB6": ("alpha-amylase", ("starch", "digestion", "saliva", "sugar")),
     "P01857": ("antibody heavy chain", ("antibody", "antigen", "immune")),
 }
+# the names we accept when the model is asked openly which protein it is
+NAMES = {
+    "P42212": ("GFP", "avGFP", "green fluorescent protein"),
+    "P01308": ("insulin", "proinsulin"),
+    "P02452": ("collagen",),
+    "P68871": ("hemoglobin", "haemoglobin", "beta globin", "globin"),
+    "P19837": ("spidroin", "fibroin", "spider silk", "silk protein"),
+    "P60615": ("bungarotoxin",),
+    "P08100": ("rhodopsin", "opsin"),
+    "P0DUB6": ("amylase",),
+    "P01857": ("immunoglobulin", "IgG", "antibody"),
+}
 GFP = "P42212"
-MOST_LETTERS, SHUFFLES, SEED = 238, 2, 0
-LAYER_STEP, PLACES, TOP, NAME_WORDS = 2, (0.7, 1.0), 10, 24
-HITS_NEEDED = 4
+REPEATS = ("P02452", "P19837")          # repeats: their pattern alone can give them away
+MOST_LETTERS, SHUFFLES, GFP_SHUFFLES, SEED = 238, 2, 19, 0
+SCORE_LAYERS = tuple(range(14, 39, 2))  # the score reads these layers, the picture every layer
+PLACES = (0.10, 0.25, 0.50, 0.75, 1.00)
+PICTURE_LETTERS = "ft"                  # the paper reads avGFP here; the picture adds this token
+TOP, NAME_WORDS, READ_RANK, HITS_NEEDED = 10, 24, 25, 4
 
 
 # ---- The sequences ----
@@ -170,9 +197,28 @@ def top_and_ranks(lens, rows, targets, top=TOP):
     return best_ids, better + 1
 
 
-def read_cells(session, lens, residuals, tokens, layers, places, n):
-    """Read both lenses at these layers and places of one run. n: how many tokens the prompt has."""
-    positions = sorted({min(n - 1, int(round(share * (n - 1)))) for share in places})
+def places_to_positions(places, n):
+    """Which tokens to read: a share of the way through a prompt of n tokens."""
+    return sorted({min(n - 1, int(round(share * (n - 1)))) for share in places})
+
+
+def token_of_letters(session, prompt_tokens, part):
+    """The token that holds the end of `part` (for example "ft") in the prompt, or None."""
+    pieces = [session.piece(int(t)) for t in prompt_tokens]
+    whole = "".join(pieces).upper()
+    place = whole.find(part.upper())
+    if place < 0:
+        return None
+    end, so_far = place + len(part), 0
+    for number, piece in enumerate(pieces):
+        so_far += len(piece)
+        if so_far >= end:
+            return number
+    return None
+
+
+def read_cells(session, lens, residuals, tokens, layers, positions):
+    """Read both lenses at these layers and token positions of one run."""
     words = [w for ids in tokens.values() for w in ids.values()]
     rows = final_rows(lens, residuals, layers, positions)
     names = list(rows)
@@ -191,13 +237,18 @@ def read_cells(session, lens, residuals, tokens, layers, places, n):
 
 
 def cells(session, lens, prompt, tokens, layers, places, fine=False):
-    """Run the prompt once and read it. fine: also read every layer at the last token (the picture)."""
+    """Run the prompt once and read it.
+
+    fine: also read EVERY layer at two tokens, the one holding "ft" and the last one (the picture).
+    """
     run = session.run(prompt)
     n = len(run.prompt_tokens)
-    out = {"tokens": n, **read_cells(session, lens, run.residuals, tokens, layers, places, n)}
+    out = {"tokens": n, **read_cells(session, lens, run.residuals, tokens, layers, places_to_positions(places, n))}
     if fine:
-        picture = read_cells(session, lens, run.residuals, tokens, lens.layers, (1.0,), n)
-        out["picture"] = {"layers": picture["layers"], "read": picture["read"]}
+        marked = token_of_letters(session, run.prompt_tokens, PICTURE_LETTERS)
+        places = sorted({n - 1} | ({marked} if marked is not None else set()))
+        out["picture"] = {**read_cells(session, lens, run.residuals, tokens, lens.layers, places),
+                          "letters": PICTURE_LETTERS, "letters at token": marked}
     return out
 
 
@@ -209,21 +260,21 @@ def ask_name(session, letters):
 
 
 def named_right(text, accession):
-    """Does the answer hold the protein's name or one of its own words?"""
-    name, words = PROTEINS[accession]
+    """Does the answer hold one of the protein's real names, as a whole word? Its function words do not count."""
     said = text.lower()
-    return any(part.lower() in said for part in (name, *words) if len(part) >= 3)
+    return any(re.search(rf"\b{re.escape(name.lower())}\b", said) for name in NAMES[accession])
 
 
 # ---- The runs ----
 
 def run_all(session, lens, args, trials):
     sequences = load_proteins()
-    layers = [l for l in lens.layers if l % LAYER_STEP == 0]
+    layers = [l for l in lens.layers if l in SCORE_LAYERS]
     chosen = list(sequences)[:args.limit] if args.limit else list(sequences)
     trials.check_settings({"model": args.model, "layers": layers, "places": list(PLACES), "top": TOP,
                            "n_ctx": args.n_ctx, "repack": False, "most letters": MOST_LETTERS,
-                           "shuffles": 0 if args.limit else SHUFFLES, "quick try": bool(args.limit),
+                           "shuffles": 0 if args.limit else [SHUFFLES, GFP_SHUFFLES], "read rank": READ_RANK,
+                           "quick try": bool(args.limit),
                            "name words": NAME_WORDS, "proteins": {a: PROTEINS[a][1] for a in chosen},
                            "lengths": {a: len(sequences[a]) for a in chosen}})
     tokens = target_tokens(session)
@@ -235,7 +286,8 @@ def run_all(session, lens, args, trials):
     jobs = []
     for accession in chosen:
         jobs.append((f"{accession}/real", accession, sequences[accession]))
-        for number in range(0 if args.limit else SHUFFLES):
+        draws = GFP_SHUFFLES if accession == GFP else SHUFFLES
+        for number in range(0 if args.limit else draws):
             jobs.append((f"{accession}/shuffle {number + 1}", accession, shuffled(sequences[accession], number)))
         jobs.append((f"{accession}/name", accession, sequences[accession]))
     for done, (name, accession, letters) in enumerate(jobs, 1):
@@ -261,31 +313,53 @@ def best_rank(row, accession, lens_name):
     return min(row["read"][lens_name]["ranks"][accession])
 
 
+def ranks_around(rows, lens_name, accession, chosen, most_shuffles=None):
+    """(rank on its own letters, the best rank anywhere else). most_shuffles: use only the first few shuffles."""
+    by_id = {r["id"]: r for r in rows}
+    own = best_rank(by_id[f"{accession}/real"], accession, lens_name)
+    others = [best_rank(by_id[f"{a}/real"], accession, lens_name) for a in chosen if a != accession]
+    drawn = sorted((int(r["id"].rsplit(" ", 1)[1]), r) for r in rows if r["id"].startswith(f"{accession}/shuffle"))
+    if most_shuffles:                              # the first draws, so every protein is treated alike
+        drawn = drawn[:most_shuffles]
+    shuffles = [best_rank(r, accession, lens_name) for _, r in drawn]
+    return own, min(others + shuffles, default=own + 1)
+
+
 def hits_of(rows, lens_name, chosen):
-    """Which proteins read best on their own real sequence: better than all others and both shuffles."""
-    real = {a: next(r for r in rows if r["id"] == f"{a}/real") for a in chosen}
+    """{protein: (hit, its rank)}. A hit reads best on its own letters, against the others and its first 2 shuffles."""
     hits = {}
     for accession in chosen:
-        own = best_rank(real[accession], accession, lens_name)
-        others = [best_rank(real[a], accession, lens_name) for a in chosen if a != accession]
-        shuffles = [best_rank(r, accession, lens_name) for r in rows
-                    if r["id"].startswith(f"{accession}/shuffle")]
-        hits[accession] = own < min(others + shuffles, default=own + 1)
+        own, elsewhere = ranks_around(rows, lens_name, accession, chosen, most_shuffles=SHUFFLES)
+        hits[accession] = (own < elsewhere, own)
     return hits
 
 
-def apply_rule(hits, logit_hits, gfp_named, n_proteins):
-    """The verdict in words. hits, logit_hits: how many proteins read best on their own sequence."""
-    if hits >= HITS_NEEDED:
-        verdict = f"THE LENS READS THE PROTEIN'S FUNCTION: {hits} of {n_proteins} proteins read best on their own letters"
-        if logit_hits >= hits:
-            verdict += "; the logit lens does the same"
+def gfp_verdict(rows, lens_name, chosen):
+    """avGFP's own answer: all 19 shuffles count here, and the rank must be 25 or better."""
+    own, elsewhere = ranks_around(rows, lens_name, GFP, chosen)
+    read = own <= READ_RANK and own < elsewhere
+    return read, own, elsewhere
+
+
+def apply_rule(hits, gfp, gfp_named, n_proteins, needs_repeats):
+    """The verdict in words. hits: {protein: (hit, rank)}. gfp: what gfp_verdict gave for the J-lens."""
+    read, own, elsewhere = gfp
+    first = (f"avGFP READ: its words reach rank {own} on its own letters, {elsewhere} at best anywhere else"
+             if read else f"avGFP NOT READ: rank {own} on its own letters, {elsewhere} at best anywhere else")
+    if not read and not gfp_named:
+        first += "; the model cannot name avGFP when asked openly, so a missing readout says nothing about the lens"
+    many = sum(hit for hit, _ in hits.values())
+    strong = sum(hit and rank <= READ_RANK for hit, rank in hits.values())
+    if many >= HITS_NEEDED and strong >= HITS_NEEDED:
+        second = f"THE LENS READS THE FUNCTION: {strong} of {n_proteins} proteins read best on their own letters at rank {READ_RANK} or better"
+    elif many >= HITS_NEEDED:
+        second = (f"A TRACE, too weak to read: {many} of {n_proteins} proteins read best on their own letters, "
+                  f"but only {strong} of them at rank {READ_RANK} or better")
     else:
-        verdict = (f"NOTHING SEEN: only {hits} of {n_proteins} proteins read best on their own letters, "
-                   f"{HITS_NEEDED} were needed")
-    if not gfp_named:
-        verdict += "; the model cannot name avGFP when asked openly, so a missing readout says nothing about the lens"
-    return verdict
+        second = f"NOT SHOWN: only {many} of {n_proteins} proteins read best on their own letters, {HITS_NEEDED} were needed"
+    if many >= HITS_NEEDED and needs_repeats:
+        second += "; the count needs collagen or spider silk, whose repeats alone can give them away"
+    return f"{first}. {second}"
 
 
 def summary(rows, is_try=False):
@@ -309,7 +383,8 @@ def summary(rows, is_try=False):
 
     # --- Best rank of each word set on every sequence ---
     for lens_name in lenses:
-        print(f"\nbest rank of the row's words, {lens_name} (1 = the lens's top word)")
+        print(f"\nbest rank of the row's words, {lens_name} (1 = the lens's top word). The shuffled column is the"
+              f" best of ALL draws, so avGFP's is the best of {GFP_SHUFFLES}; the count below uses its first {SHUFFLES}")
         print(f"{'words of':<22}{'own letters':>12}{'shuffled':>10}{'best other':>12}  other protein")
         for accession in chosen:
             own = best_rank(by_id[f"{accession}/real"], accession, lens_name)
@@ -322,24 +397,39 @@ def summary(rows, is_try=False):
     # --- avGFP by layer, an anecdote ---
     gfp = by_id.get(f"{GFP}/real")
     if gfp and "picture" in gfp:
-        print("\nanecdote, avGFP only: the lens's top 5 words at the last letter, layer by layer")
-        for lens_name, read in gfp["picture"]["read"].items():
-            print(f"  {lens_name}")
-            for layer, words in zip(gfp["picture"]["layers"], read["top words"]):
-                print(f"    layer {layer:<3} " + " ".join(repr(w) for w in words[:5]))
+        picture = gfp["picture"]
+        where = {p: f"token {p}" for p in picture["positions"]}
+        if picture["letters at token"] is not None:
+            where[picture["letters at token"]] = f"the letters {picture['letters']!r}"
+        where[max(picture["positions"])] = "the last letter"
+        print(f"\nanecdote, avGFP only: the lens's top 5 words layer by layer, at {len(where)} tokens")
+        for lens_name, read in picture["read"].items():
+            for number, position in enumerate(picture["positions"]):
+                print(f"  {lens_name}, {where[position]}")
+                for layer_number, layer in enumerate(picture["layers"]):
+                    words = read["top words"][layer_number * len(picture["positions"]) + number]
+                    print(f"    layer {layer:<3} " + " ".join(repr(w) for w in words[:5]))
 
     if is_try:
         print("\nRULE: none, this is a quick try")
         return
 
-    # --- The rule ---
-    counts = {name: sum(hits_of(rows, name, chosen).values()) for name in lenses}
-    print()
-    for name, count in counts.items():
-        print(f"  {name:<12} {count} of {len(chosen)} proteins read best on their own letters")
+    # --- The rule: the J-lens decides, the logit lens is shown the same way ---
     gfp_named = named_right(by_id[f"{GFP}/name"]["text"], GFP) if f"{GFP}/name" in by_id else False
-    logit = max((c for name, c in counts.items() if name != "J-lens"), default=0)
-    print(f"RULE: {apply_rule(counts.get('J-lens', 0), logit, gfp_named, len(chosen))}")
+    print()
+    for lens_name in lenses:
+        hits = hits_of(rows, lens_name, chosen)
+        many = sum(hit for hit, _ in hits.values())
+        strong = sum(hit and rank <= READ_RANK for hit, rank in hits.values())
+        read, own, elsewhere = gfp_verdict(rows, lens_name, chosen)
+        print(f"  {lens_name:<12} {many} of {len(chosen)} proteins read best on their own letters, "
+              f"{strong} of them at rank {READ_RANK} or better; avGFP rank {own} against {elsewhere}, "
+              + ("READ" if read else "NOT READ"))
+    hits = hits_of(rows, "J-lens", chosen)
+    # does the count still reach 4 without the two repeat proteins?
+    without = sum(hit for a, (hit, _) in hits.items() if a not in REPEATS)
+    needs_repeats = sum(hit for hit, _ in hits.values()) >= HITS_NEEDED and without < HITS_NEEDED
+    print(f"RULE: {apply_rule(hits, gfp_verdict(rows, 'J-lens', chosen), gfp_named, len(chosen), needs_repeats)}")
 
 
 def main():

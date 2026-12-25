@@ -2070,12 +2070,19 @@ def check_protein_lens():
         def __init__(self):
             self.words = {w: 11 + n for n, w in enumerate(all_words)}
             self.by_id = {i: " " + w for w, i in self.words.items()}
-            self.runs = 0
+            self.pieces, self.runs = {}, 0
 
         def tokenize(self, text):
+            """Words are one token; any other text is cut into pieces of two letters, so piece() rebuilds it."""
             if text.startswith(" ") and text[1:] in self.words:
                 return [self.words[text[1:]]]
-            return [1 + (n % 7) for n in range(max(2, len(text) // 2))]
+            ids = []
+            for start in range(0, max(2, len(text)), 2):
+                part = text[start:start + 2]
+                self.pieces.setdefault(part, 1000 + len(self.pieces))
+                self.by_id[self.pieces[part]] = part
+                ids.append(self.pieces[part])
+            return ids
 
         def piece(self, token):
             return self.by_id.get(int(token), f"<{token}>")
@@ -2088,7 +2095,7 @@ def check_protein_lens():
             mine = [a for a, seq in sequences.items() if seq in prompt]
             if self.plant and mine:
                 word = self.words[protein_lens.PROTEINS[mine[0]][1][0]]
-                for layer in range(20, 40, protein_lens.LAYER_STEP):
+                for layer in protein_lens.SCORE_LAYERS:
                     states[layer][-1] = np.linalg.pinv(lens.J(layer)) @ (50 * lens.unembed[word].astype(np.float32))
             name = protein_lens.PROTEINS[mine[0]][0] if mine else "nothing"
             return Namespace(prompt_tokens=tokens, residuals=states,
@@ -2115,16 +2122,24 @@ def check_protein_lens():
             protein_lens.run_all(model, lens, args, report_tests.Trials("planted"))
             planted = report_tests.Trials("planted").rows
             # 9 proteins: a real run, 2 shuffles and the open question each, plus settings and the end mark
-            assert len(planted) == 9 * 4 + 2 and model.runs == 9 * 4
+            runs = 8 * (1 + protein_lens.SHUFFLES + 1) + (1 + protein_lens.GFP_SHUFFLES + 1)
+            assert len(planted) == runs + 2 and model.runs == runs
             gfp = next(r for r in planted if r["id"] == f"{protein_lens.GFP}/real")
-            assert gfp["layers"] == list(range(0, 40, 2)) and len(gfp["positions"]) == 2
-            assert len(gfp["picture"]["layers"]) == 40 and len(gfp["read"]["J-lens"]["top words"]) == 40
+            assert gfp["layers"] == list(range(14, 39, 2)) and len(gfp["positions"]) == 5
+            assert len(gfp["read"]["J-lens"]["top words"]) == 13 * 5
+            # the picture: every layer at two tokens, the letters "ft" and the last one
+            assert len(gfp["picture"]["layers"]) == 40 and len(gfp["picture"]["positions"]) == 2
+            assert len(gfp["picture"]["read"]["J-lens"]["top words"]) == 80
+            assert gfp["picture"]["letters at token"] == min(gfp["picture"]["positions"])
             assert protein_lens.best_rank(gfp, protein_lens.GFP, "J-lens") == 1
             hits = protein_lens.hits_of(planted, "J-lens", list(sequences))
-            # in this small made-up vocabulary another sequence can reach rank 1 by luck, so 8 of 9 is enough
-            assert sum(hits.values()) >= 8 and hits[protein_lens.GFP], f"the planted word was not read: {hits}"
+            # every planted word is the top word; in this small made-up vocabulary a random row can tie
+            # with it, and a tie is not a hit, so 6 of 9 is enough here
+            assert sum(hit for hit, _ in hits.values()) >= 6, f"the planted word was not read: {hits}"
+            assert all(rank == 1 for _, rank in hits.values())
             out = shown(planted)
-            assert "THE LENS READS THE PROTEIN'S FUNCTION" in out and "cannot name avGFP" not in out
+            assert "THE LENS READS THE FUNCTION" in out and "cannot name avGFP" not in out
+            assert "avGFP READ" in out or "avGFP NOT READ" in out      # ties with a shuffle are luck here
             assert "anecdote, avGFP only" in out and "layer 39" in out
             # resuming changes nothing
             model.runs = 0
@@ -2137,7 +2152,7 @@ def check_protein_lens():
             model.plant, model.says_name = False, False
             protein_lens.run_all(model, lens, args, report_tests.Trials("noise"))
             out = shown(report_tests.Trials("noise").rows)
-            assert "NOTHING SEEN" in out and "cannot name avGFP" in out and "named" not in out.split("RULE")[1]
+            assert "NOT SHOWN" in out and "avGFP NOT READ" in out and "cannot name avGFP" in out
             # --- A quick try: 2 proteins, no shuffles, no rule ---
             args.limit = 2
             protein_lens.run_all(model, lens, args, report_tests.Trials("try"))
@@ -2146,11 +2161,35 @@ def check_protein_lens():
     finally:
         report_tests.ROOT = old_root
 
-    # --- The rule in words ---
+    # --- Only real names count when the model is asked openly ---
+    named = protein_lens.named_right
+    assert named("This is GFP, green fluorescent protein.", protein_lens.GFP)
+    assert not named("It is a fluorescent protein of some kind.", protein_lens.GFP)
+    assert not named("A protein from the environment", "P68871") and named("beta globin", "P68871")
+    assert not named("It senses light", "P08100") and named("Rhodopsin", "P08100")
+    assert named("antibody light chain", "P01857") and not named("an immune protein", "P01857")
+
+    # --- The rule in words: hits, how strong they are, and avGFP's own answer ---
     rule = protein_lens.apply_rule
-    assert rule(4, 0, True, 9).startswith("THE LENS READS") and rule(3, 0, True, 9).startswith("NOTHING SEEN")
-    assert "the logit lens does the same" in rule(4, 4, True, 9) and "logit lens" not in rule(4, 3, True, 9)
-    assert rule(5, 0, False, 9).endswith("says nothing about the lens")
+    def hits(many, strong):
+        """many hits, `strong` of them at rank 25 or better."""
+        return {f"p{n}": (n < many, 1 if n < strong else 400) for n in range(9)}
+    read, not_read = (True, 3, 40), (False, 900, 5)
+    assert rule(hits(4, 4), read, True, 9, False).startswith("avGFP READ: its words reach rank 3")
+    assert "THE LENS READS THE FUNCTION" in rule(hits(4, 4), read, True, 9, False)
+    assert "A TRACE, too weak to read" in rule(hits(4, 3), read, True, 9, False)
+    assert "NOT SHOWN: only 3 of 9" in rule(hits(3, 3), read, True, 9, False)
+    assert "needs collagen or spider silk" in rule(hits(4, 4), read, True, 9, True)
+    assert "needs collagen or spider silk" not in rule(hits(3, 3), read, True, 9, True)
+    assert rule(hits(4, 4), not_read, False, 9, False).split(".")[0].endswith("says nothing about the lens")
+    assert "says nothing" not in rule(hits(4, 4), read, False, 9, False)      # only a NOT READ gets that note
+    assert "logit" not in rule(hits(4, 4), read, True, 9, False)              # no sentence comparing the lenses
+
+    # --- The token that holds the paper's letters ---
+    class Pieces:
+        piece = staticmethod(lambda t: {1: "MSK", 2: "GEEL", 3: "FT", 4: "GVV"}[int(t)])
+    assert protein_lens.token_of_letters(Pieces(), [1, 2, 3, 4], "ft") == 2
+    assert protein_lens.token_of_letters(Pieces(), [1, 2, 4], "ft") is None
     print("ok    protein lens: words, shuffles, both lenses, the picture, saving, the rule")
 
 
