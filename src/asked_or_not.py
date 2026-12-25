@@ -19,10 +19,12 @@ first tokens. All normal runs of ASKED and OTHER come first: a question is dropp
 them wrong, before any edited run exists.
 Runs per prompt: normal, swap 1, swap 2, and both swaps "trimmed": their recorded changes without the J
 directions of all six answers, the same six in every prompt. Layers 15 to 36, double strength, prompt only,
-never the first token. The trimmed swaps are the main score: a whole swap also pushes the answers
-directly, asked or not, because the words overlap.
+never the first token. Neither score is enough alone. A whole swap also pushes the answers directly, asked or
+not, because the words overlap. A trimmed swap leaves out the AVERAGE push on an answer over many texts, also
+where the new word really brings that answer along, so it leans towards "only the asked fact".
 
-RULE, fixed before any run (private_notes/session_log.md, "Asked or brought along?"). Trimmed swaps, D of b.
+RULE, fixed before any run (private_notes/session_log.md, "Asked or brought along?"). D of b, once for the
+trimmed swaps (T) and once for the whole swaps (W); how the two are joined stands below.
 Tests flip signs for all questions of a hidden word together; the 90% intervals draw hidden words.
 share = mean D(OTHER) / mean D(ASKED).
   CANNOT BE JUDGED    unless D(ASKED) > 0 and, in OTHER, D of a's own answers > 0 (p < 0.01 each): the swap
@@ -46,6 +48,14 @@ Added to a verdict:
                       mean over the other edited words; p < 0.005 each. Above 0 while only the asked fact
                       reaches the output: "it comes along inside and is held back". Else "the lens does not
                       see it", never "it is not there"
+T and W together (changed before the full run was read):
+  both say ONLY       "ONLY THE ASKED FACT REACHES THE OUTPUT", without a limit
+  only T says ONLY    "beyond the average push along the answers' directions, only the asked fact reaches the
+                      output", then W's verdict and share. If W is OTHER FACTS or BOTH: "the whole swap also
+                      lifts facts nobody asked for"
+  T says otherwise    T's verdict, and W's is said of the whole swap only
+The reading inside stays with T. Beside it, without a verdict: T and W for the questions where the part taken out
+is under 30% as long as the change (median over both swaps in ASKED); there the two hardly differ.
 With fewer than 30 questions or 20 hidden words after the normal runs, the edited runs do not start.
 
 Nobody looks at the results before the end: the run prints no numbers, and neither does --summary until
@@ -77,6 +87,8 @@ PROMPTS = ("ASKED", "OTHER", "NEUTRAL")
 WHOLE, TRIMMED = "whole", "trimmed"
 INSIDE = (37, 38)                       # lens layers after the edit and before the output
 FEWEST, FEWEST_WORDS, LOW = 30, 20, 0.2
+SMALL_CUT = 0.3                         # "hardly trimmed": the part taken out is shorter than this share
+ONLY = "ONLY THE ASKED FACT REACHES THE OUTPUT"
 SIDES = ("old", "1", "2")               # the answers for the hidden word and for the two swap words
 # measured fact b -> (how many questions at most, the facts a that OTHER may ask)
 PLAN = {"capital": (8, ("currency", "first letter", "calling code")),
@@ -307,7 +319,7 @@ def drawn_interval(measure, groups, share=0.90, seed=0, tries=10000):
 
 def apply_rule(d, hidden, kinds, like):
     """(verdict, share, its 90% interval). d: arrays "ASKED", "OTHER", "NEUTRAL" (D of b), "a in OTHER",
-    "inside, last word" and "inside, other words", all trimmed, one value per question."""
+    and, for the trimmed swaps only, "inside, last word" and "inside, other words"; one value per question."""
     hidden, kinds, low = np.asarray(hidden), np.asarray(kinds), np.abs(like) < LOW
     above = lambda x, words=hidden, limit=0.01: bool(len(x)) and x.mean() > 0 and grouped_p(x, words) < limit
     asked, other = d["ASKED"], d["OTHER"]
@@ -326,13 +338,14 @@ def apply_rule(d, hidden, kinds, like):
         return all(sum(x[kinds == k].mean() > 0 for k in set(kinds)) >= 4 and x[no_letter].mean() > 0 for x in differences)
     notes = []
     if more and high_end < 1 / 3:
-        verdict = "ONLY THE ASKED FACT REACHES THE OUTPUT" + (": mostly the asked one, a little comes along" if comes else "")
+        verdict = ONLY + (": mostly the asked one, a little comes along" if comes else "")
         deciding = (asked - other,)
         if above(d["NEUTRAL"]):
             notes.append("without a question the word does bring this fact along")
-        inside = [where for where in ("last word", "other words") if above(d[f"inside, {where}"], limit=0.005)]
-        notes.append(f"it comes along inside ({' and '.join(inside)}) and is held back" if inside
-                     else "inside, the lens does not see the other fact")
+        if "inside, last word" in d:
+            inside = [where for where in ("last word", "other words") if above(d[f"inside, {where}"], limit=0.005)]
+            notes.append(f"it comes along inside ({' and '.join(inside)}) and is held back" if inside
+                         else "inside, the lens does not see the other fact")
     elif comes and low_end > 1 / 2:
         verdict, deciding = "OTHER FACTS COME ALONG", (other,)
     elif comes and more:
@@ -344,6 +357,30 @@ def apply_rule(d, hidden, kinds, like):
     if not in_most_kinds(*deciding):
         notes.append("carried by a few kinds")
     return "; ".join([verdict, *notes]), share, (low_end, high_end)
+
+
+def with_share(verdict, share, ends):
+    """The verdict and, if there is one, the share OTHER / ASKED with its 90% interval."""
+    return verdict if share is None else f"{verdict} [share {share:.0%}, {ends[0]:.0%} to {ends[1]:.0%}]"
+
+
+def join_verdicts(trimmed, whole):
+    """One sentence from both results of apply_rule. "Only the asked fact" has no limit only if both say so."""
+    t, w = trimmed[0], whole[0]
+    if t.startswith(ONLY) and w.startswith(ONLY):
+        return t
+    if t.startswith(ONLY):
+        lifts = "the whole swap also lifts facts nobody asked for; " if w.startswith(("OTHER FACTS", "BOTH")) else ""
+        limited = "beyond the average push along the answers' directions, only the asked fact reaches the output"
+        return f"{t.replace(ONLY, limited)}; {lifts}whole swap: {with_share(*whole)}"
+    return f"{t}; of the whole swap only: {with_share(*whole)}"
+
+
+def part_taken_out(row):
+    """How long the part that trimming takes out is, as a share of the change. Median of both swaps in ASKED."""
+    size = lambda name: np.linalg.norm(list(row["prompts"]["ASKED"][name]["change"].values()))
+    ratios = [size(f"swap {n}, {TRIMMED}") / size(f"swap {n}, {WHOLE}") for n in (1, 2)]
+    return float(np.median([np.sqrt(max(0, 1 - ratio ** 2)) for ratio in ratios]))
 
 
 # ---- Totals ----
@@ -399,17 +436,28 @@ def summary(rows, is_try):
         print(f"  {prompt:<8} " + "; ".join(f"{where} {x.mean():+.2f}, p {grouped_p(x, hidden):.4f}"
                                             for where, x in zip(("last word", "other words"), values)))
 
-    # --- The rule ---
-    table["a in OTHER"] = d_measure(used, "OTHER", "a", TRIMMED)
-    table["inside, last word"], table["inside, other words"] = inside_measure(used, "OTHER", TRIMMED)
-    print()
-    for name, x in (("D(ASKED)", table["ASKED"]), ("D(a) in OTHER", table["a in OTHER"]), ("D(OTHER)", table["OTHER"]),
-                    ("ASKED minus OTHER", table["ASKED"] - table["OTHER"]), ("D(NEUTRAL)", table["NEUTRAL"])):
-        print(f"  {name:<18} {x.mean():+.2f}, p {grouped_p(x, hidden):.4f}")
-    verdict, share, ends = apply_rule(table, hidden, kinds, like)
-    if share is not None:
-        print(f"  share OTHER / ASKED {share:.0%}, 90% interval {ends[0]:.0%} to {ends[1]:.0%}")
-    print(f"RULE: {verdict}")
+    # --- Questions where trimming takes out little: there the two scores should agree ---
+    small = np.array([part_taken_out(r) for r in used]) < SMALL_CUT
+    print(f"\nquestions where the part taken out is under {SMALL_CUT:.0%} as long as the change: {small.sum()} (no verdict)")
+    if small.any():
+        for version in (TRIMMED, WHOLE):
+            asked, other = (d_measure(used, p, "b", version)[small].mean() for p in ("ASKED", "OTHER"))
+            print(f"  {version:<8} ASKED {asked:+.2f}, OTHER {other:+.2f}, share {other / asked:.0%}")
+
+    # --- The rule, once for the trimmed and once for the whole swaps ---
+    results = {}
+    for version in (TRIMMED, WHOLE):
+        table = {p: d_measure(used, p, "b", version) for p in PROMPTS}
+        table["a in OTHER"] = d_measure(used, "OTHER", "a", version)
+        if version == TRIMMED:
+            table["inside, last word"], table["inside, other words"] = inside_measure(used, "OTHER", TRIMMED)
+        print(f"\n{version} swaps")
+        for name, x in (("D(ASKED)", table["ASKED"]), ("D(a) in OTHER", table["a in OTHER"]), ("D(OTHER)", table["OTHER"]),
+                        ("ASKED minus OTHER", table["ASKED"] - table["OTHER"]), ("D(NEUTRAL)", table["NEUTRAL"])):
+            print(f"  {name:<18} {x.mean():+.2f}, p {grouped_p(x, hidden):.4f}")
+        results[version] = apply_rule(table, hidden, kinds, like)
+        print(f"  {with_share(*results[version])}")
+    print(f"\nRULE: {join_verdicts(results[TRIMMED], results[WHOLE])}")
 
 
 def main():

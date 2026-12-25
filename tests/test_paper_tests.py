@@ -3,6 +3,8 @@
     .venv/Scripts/python tests/test_paper_tests.py
 """
 
+import contextlib
+import io
 import itertools
 import json
 import re
@@ -404,6 +406,13 @@ def check_remove_jspace():
     settings = lambda limit: Namespace(model="qwen4", top=3, n_ctx=128, limit=limit)
     old_root, old_layers, old_wanted = report_tests.ROOT, remove_jspace.LAYERS, remove_jspace.WANTED
     remove_jspace.LAYERS, remove_jspace.WANTED = (18, 22), {"two-step": 10, "text": 4}  # the hidden word sits at layer 20
+    old_stage, remove_jspace.FIRST_STAGE = remove_jspace.FIRST_STAGE, 6
+    def shown(rows):
+        """What the summary prints."""
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            remove_jspace.summary(rows)
+        return text.getvalue()
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
@@ -424,6 +433,29 @@ def check_remove_jspace():
             assert max(r["PAPER"]["share along the answer"] for r in two) > 0.01, "PAPER does not protect the answer"
             remove_jspace.run_all(None, lens, settings(None), report_tests.Trials("fake"), normal_rows)  # all done
             remove_jspace.summary(rows)
+
+            # --- Two stages: first only two-step rows, then the decision, then the rest ---
+            ids = [r["id"] for r in rows]
+            place = ids.index("(stage 1)")
+            assert next(r for r in rows if r["id"] == "(stage 1)")["decision"] == "goes on" and ids[-1] == "(complete)"
+            assert all(i.startswith("two-step/") for i in ids[1:place]) and len(rows[place]["questions"]) == 6
+            assert "RULE" in shown(rows)
+            for cut in (4, place, place + 1, place + 5, len(rows) - 1):     # broken off anywhere: no result, same end
+                assert "not complete" in shown(rows[:cut]) and "%" not in shown(rows[:cut])
+                part = report_tests.Trials(f"cut {cut}")
+                for r in rows[:cut]:
+                    part.add(r)
+                remove_jspace.run_all(model, lens, settings(None), report_tests.Trials(f"cut {cut}"), normal_rows)
+                assert [r["id"] for r in report_tests.Trials(f"cut {cut}").rows] == ids
+            # a model that does not need the hidden word: stopped, and it stays stopped
+            easy = ThinkingModel(lens, {prompt: ("one-step", answer) for prompt, (_, answer) in answers.items()})
+            remove_jspace.run_all(easy, lens, settings(None), report_tests.Trials("easy"), normal_rows)
+            stopped = report_tests.Trials("easy").rows
+            assert stopped[-1]["decision"] == "stopped" and {r["kind"] for r in stopped if "kind" in r} == {"two-step"}
+            remove_jspace.run_all(None, lens, settings(None), report_tests.Trials("easy"), normal_rows)
+            assert len(report_tests.Trials("easy").rows) == len(stopped), "a stopped run must stay stopped"
+            assert "FAILED: two step answers fall by less than 40 points (stopped after 6)" in shown(stopped)
+            print(shown(stopped))
             # a quick try: questions that do not count, also when they are wrong without an edit
             remove_jspace.run_all(model, lens, settings(2), report_tests.Trials("try"), normal_rows)
             rows = report_tests.Trials("try").rows
@@ -432,6 +464,7 @@ def check_remove_jspace():
             remove_jspace.summary(rows, True)
         finally:
             report_tests.ROOT, remove_jspace.LAYERS, remove_jspace.WANTED = old_root, old_layers, old_wanted
+            remove_jspace.FIRST_STAGE = old_stage
 
     # --- The rule: how many of n are still right ---
     def rule(paper, twin, given, text, kept, n=40):
@@ -1813,6 +1846,20 @@ def check_asked_or_not():
     assert "carried by a few kinds" in rule(n=60, words=60, other=1, one_kind=True)
     assert rule(asked=0).endswith("in ASKED") and rule(a=0).endswith("in OTHER")
     assert "too few" in rule(n=29) and "too few" in rule(words=19)
+
+    # --- The trimmed and the whole swaps together ---
+    only, both = (asked_or_not.ONLY + "; note", 0.1, (0.0, 0.2)), ("BOTH: x", 0.4, (0.3, 0.6))
+    join = asked_or_not.join_verdicts
+    assert join(only, (asked_or_not.ONLY, 0.2, (0.1, 0.3))) == only[0]
+    limited = join(only, both)
+    assert limited.startswith("beyond the average push") and asked_or_not.ONLY not in limited and "; note; " in limited
+    assert "nobody asked for; whole swap: BOTH: x [share 40%, 30% to 60%]" in limited
+    unclear = join(only, ("CANNOT BE JUDGED: x", None, None))
+    assert unclear.startswith("beyond the average push") and "nobody asked" not in unclear and unclear.endswith("JUDGED: x")
+    assert join(both, only).startswith("BOTH: x; of the whole swap only: ONLY")
+    row = {"prompts": {"ASKED": {f"swap {n}, {v}": {"change": {"15": 3 * k, "16": 4 * k}}
+                                 for n in (1, 2) for v, k in (("whole", 1), ("trimmed", 0.8))}}}
+    assert abs(asked_or_not.part_taken_out(row) - 0.6) < 1e-9
     print("ok    asked or not: questions, normal runs first, 15 runs, D of both facts, inside, the rule")
 
 

@@ -40,8 +40,16 @@ Less: PARTLY, mostly by taking away the answer's own direction. If a condition f
     not beyond text             text breaks as well
     anything else               FAILED
 With fewer than 30 pairs of questions a failure reads CANNOT BE JUDGED.
+EARLY STOP, also fixed before any question that counts:
+    stage 1   the first 20 two-step questions, all three edits, nothing else. If at most 3 of the 20 are wrong
+              under PAPER, the run stops for good: finding 21 FAILED, "two step answers fall by less than 40
+              points (stopped after 20)". The limit of 30 pairs does not apply to this
+    stage 2   else: the other 20 questions, "answer given" for all 40, 20 texts, and the rule above
+Stopping early can only make a failure, never a success. The run prints only "stopped" or "goes on" after stage
+1, and no other result before the end; --summary does the same.
 Beside it, without a verdict: how often the hidden word was removed (at an inner prompt word, in at least
-a quarter of the edited layers).
+a quarter of the edited layers). If that is under half of the questions, a failure adds: "the lens's top 10
+often did not hold the hidden word".
 
 --limit N is a quick try on N questions that do NOT count: the ones outside the counted list that come closest
 to right. They may be wrong without an edit, so it only shows that the edits run. Give it a --tag.
@@ -69,6 +77,7 @@ from two_step_normal import load_items, text_agrees
 GIVEN = "answer given"
 WANTED = {"two-step": 40, "text": 20}
 FEWEST_PAIRS, MOST_PER_KIND, SEED = 30, 4, 0
+FIRST_STAGE, MOST_WRONG = 20, 3     # stop if at most 3 of the first 20 questions are wrong under PAPER
 LAYERS = (15, 36)
 PAPER, TWIN, KEPT = "PAPER", "PAPER, shuffled", "KEPT"
 RUNS = {"two-step": (PAPER, TWIN, KEPT), GIVEN: (PAPER, KEPT), "text": (PAPER, TWIN)}
@@ -298,6 +307,7 @@ def run_all(session, lens, args, trials, normal_rows):
                            "least left": LEAST_LEFT, "new words": NEW_WORDS, "text tokens": TEXT_TOKENS,
                            "repack": False, "first word edited": False, "version": 4,
                            "most per kind": MOST_PER_KIND, "quick try": bool(args.limit),
+                           "early stop": [FIRST_STAGE, MOST_WRONG],
                            "questions": [[i["name"], i["prompt"], i["answer"]] for i in items]})
 
     def row_of(item, kind):
@@ -308,38 +318,63 @@ def run_all(session, lens, args, trials, normal_rows):
             row = try_prompt(session, lens, item, kind, args.top, bool(args.limit))
             row["seconds"] = round(time.time() - start, 1)
             trials.add(row)
-            print(f"{name:<42} " + (row.get("skip") or "  ".join(
-                f"{e}: {'right' if is_right(row, e) else 'WRONG'} {row[e]['text']!r}" for e in RUNS[kind]))
-                + f"  ({row['seconds']:.0f}s)")
+            shown = row.get("skip") or ("  ".join(
+                f"{e}: {'right' if is_right(row, e) else 'WRONG'} {row[e]['text']!r}" for e in RUNS[kind])
+                if args.limit else "done")           # nobody looks at results that count before the end
+            print(f"{name:<42} {shown}  ({row['seconds']:.0f}s)")
         return next(r for r in trials.rows if r["id"] == name)
 
     prompts = {"two-step": iter(items), "text": iter(load_text())}
     goal = {kind: min(n, args.limit or n) for kind, n in WANTED.items()}
-    counted, per_kind = {kind: 0 for kind in goal}, {}
+    counted, per_kind = {kind: [] for kind in goal}, {}
 
     def next_usable(kind):
-        """Go on to the next prompt that counts. False if there is none left."""
+        """Go on to the next prompt that counts and return it. None if there is none left."""
         for item in prompts[kind]:
             question_kind = item.get("kind")
             if question_kind and per_kind.get(question_kind, 0) == MOST_PER_KIND:
                 continue
             if "skip" in row_of(item, kind):
                 continue
-            if kind == "two-step":
+            if question_kind:
                 per_kind[question_kind] = per_kind.get(question_kind, 0) + 1
-                row_of(with_answer(item), GIVEN)
-            return True
-        return False
+            return item
+        return None
 
-    # --- Two questions, then one text: a stopped run is still balanced ---
-    while any(counted[k] < goal[k] for k in goal):
-        for kind in ("two-step", "two-step", "text"):
-            if counted[kind] < goal[kind]:
-                if next_usable(kind):
-                    counted[kind] += 1
-                else:
-                    print(f"{kind}: only {counted[kind]} usable prompts")
-                    goal[kind] = counted[kind]
+    def fill(kind, wanted):
+        """Add prompts of one kind until `wanted` of them count, or none is left."""
+        while len(counted[kind]) < min(wanted, goal[kind]):
+            item = next_usable(kind)
+            if item is None:
+                print(f"{kind}: only {len(counted[kind])} usable prompts")
+                goal[kind] = len(counted[kind])
+            else:
+                counted[kind].append(item)
+
+    # --- Stage 1: the first 20 questions decide whether the rest is worth running. A rerun finds the decision ---
+    if not args.limit:
+        fill("two-step", FIRST_STAGE)
+        if "(stage 1)" not in trials.done:
+            first = [row_of(item, "two-step") for item in counted["two-step"]]
+            wrong = sum(not is_right(r, PAPER) for r in first)
+            stop = len(first) == FIRST_STAGE and wrong <= MOST_WRONG
+            trials.add({"id": "(stage 1)", "questions": [r["id"] for r in first], "decision": "stopped" if stop else "goes on"})
+        decision = next(r["decision"] for r in trials.rows if r["id"] == "(stage 1)")
+        print(f"after stage 1: {decision}")
+        if decision == "stopped":
+            return
+
+    # --- Stage 2: two questions with their "answer given" pair, then one text, so a broken off run is balanced ---
+    pairs = 0
+    while pairs < goal["two-step"] or len(counted["text"]) < goal["text"]:
+        for _ in range(2):
+            fill("two-step", pairs + 1)
+            if pairs < len(counted["two-step"]):
+                row_of(with_answer(counted["two-step"][pairs]), GIVEN)
+                pairs += 1
+        fill("text", len(counted["text"]) + 1)
+    if "(complete)" not in trials.done:
+        trials.add({"id": "(complete)"})
 
 
 # ---- Totals and the rule ----
@@ -379,12 +414,24 @@ def apply_rule(two, given, text):
 
 
 def summary(rows, is_try=False):
+    """Prints nothing about the results before the end. rows of a run that stopped have no "answer given" pairs."""
+    by_id = {r["id"]: r for r in rows}
+    decision = by_id.get("(stage 1)", {}).get("decision")
+    stopped = decision == "stopped"
+    if not is_try and not stopped and "(complete)" not in by_id:
+        done = sum(r.get("kind") == "two-step" and "skip" not in r for r in rows)
+        print(f"{'stage 2' if decision else 'stage 1'} is not complete ({done} two-step questions done). "
+              "Results are shown at the end.")
+        return
     used = {kind: [r for r in rows if r.get("kind") == kind and "skip" not in r] for kind in RUNS}
     # --- Only whole pairs count, in the same order ---
     name_of = lambda r: r["id"].split("/", 1)[1]
     given = {name_of(r): r for r in used[GIVEN]}
-    used["two-step"] = [r for r in used["two-step"] if name_of(r) in given]
-    used[GIVEN] = [given[name_of(r)] for r in used["two-step"]]
+    if stopped:
+        used["two-step"] = [by_id[name] for name in by_id["(stage 1)"]["questions"]]
+    else:
+        used["two-step"] = [r for r in used["two-step"] if name_of(r) in given]
+    used[GIVEN] = [given[name_of(r)] for r in used["two-step"] if name_of(r) in given]
     if not any(used.values()):
         return
     skipped = {kind: sum(r.get("kind") == kind and "skip" in r for r in rows) for kind in RUNS}
@@ -419,11 +466,11 @@ def summary(rows, is_try=False):
     print(f"words that KEPT skips because they are mostly the answer: {np.mean(skipped_words):.1%}")
 
     # --- Was the hidden word among the removed words at all? ---
-    enough = int(np.ceil((LAYERS[1] - LAYERS[0] + 1) / 4))
+    enough, share_reached = int(np.ceil((LAYERS[1] - LAYERS[0] + 1) / 4)), {}
     for e in (PAPER, KEPT):
         reached = [len(r["hidden word removed"]["layers"][e]) for r in used["two-step"]]
-        print(f"{e} removes the hidden word at an inner word in {enough} or more layers in "
-              f"{np.mean([n >= enough for n in reached]):.0%} of the questions; {np.median(reached):.0f} layers (median)")
+        share_reached[e] = np.mean([n >= enough for n in reached])
+        print(f"{e} removes the hidden word at an inner word in {enough} or more layers in {share_reached[e]:.0%} of the questions; {np.median(reached):.0f} layers (median)")
     left = [r["hidden word removed"]["direction left without the answer"] for r in used["two-step"]]
     left = [x for x in left if x is not None]
     if left:
@@ -434,6 +481,11 @@ def summary(rows, is_try=False):
         print("\nRULE: none, this is a quick try on questions that do not count")
         return
     two, given, text = (table["main"][kind] for kind in RUNS)
+    note = "; the lens's top 10 often did not hold the hidden word" if share_reached[PAPER] < 0.5 else ""
+    if stopped:
+        print(f"\n{(~two[PAPER]).sum()} of {len(two[PAPER])} questions are wrong under PAPER (stop at {MOST_WRONG} or fewer)")
+        print(f"RULE: FINDING 21 FAILED: two step answers fall by less than 40 points (stopped after {FIRST_STAGE}){note}")
+        return
     if not len(text[PAPER]):
         return
     print(f"\ntwo-step falls by {fall(two, PAPER):.0%} under PAPER and by {fall(two, KEPT):.0%} under KEPT")
@@ -441,7 +493,8 @@ def summary(rows, is_try=False):
         print(f"  PAPER beyond {what:<16} {other.mean() - two[PAPER].mean():+.0%}"
               + (f", exact McNemar p {mcnemar(two[PAPER], other):.4f}" if what != "text" else ""))
     full = len(two[PAPER]) >= WANTED["two-step"] and len(text[PAPER]) >= WANTED["text"]
-    print(f"RULE: {apply_rule(two, given, text)}" + ("" if full else "  (fewer prompts than planned)"))
+    verdict = apply_rule(two, given, text)
+    print(f"RULE: {verdict}" + ("" if verdict.startswith("BREAKS") else note) + ("" if full else "  (fewer prompts than planned)"))
 
 
 def main():
