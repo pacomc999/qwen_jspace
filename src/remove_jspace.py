@@ -51,6 +51,15 @@ Beside it, without a verdict: how often the hidden word was removed (at an inner
 a quarter of the edited layers). If that is under half of the questions, a failure adds: "the lens's top 10
 often did not hold the hidden word".
 
+REPEAT WITH WORD ANSWERS, fixed after version 4 was read and before any run of the repeat:
+    .venv/Scripts/python src/remove_jspace.py --model qwen4 --word-answers
+In version 4 the number answers could not break: the model's top 10 next words are then the digits, and those
+are never removed. So: 40 counted questions that version 4 did not try, no number as an answer, at most 4 per
+kind, another seed, and 20 texts it did not try. The edits are the same. Runs: two-step PAPER and KEPT, answer
+given PAPER, text PAPER. The rule above without the shuffled twin (100% in version 4) and without the early
+stop. If a condition fails, finding 21 stays FAILED. The old questions are not pooled with the new ones.
+It has its own results file, ending in _word_answers.
+
 --limit N is a quick try on N questions that do NOT count: the ones outside the counted list that come closest
 to right. They may be wrong without an edit, so it only shows that the edits run. Give it a --tag.
 Every prompt is saved at once in results/report_tests/; run again to continue, --summary to only
@@ -81,6 +90,7 @@ FIRST_STAGE, MOST_WRONG = 20, 3     # stop if at most 3 of the first 20 question
 LAYERS = (15, 36)
 PAPER, TWIN, KEPT = "PAPER", "PAPER, shuffled", "KEPT"
 RUNS = {"two-step": (PAPER, TWIN, KEPT), GIVEN: (PAPER, KEPT), "text": (PAPER, TWIN)}
+WORD_RUNS = {"two-step": (PAPER, KEPT), GIVEN: (PAPER,), "text": (PAPER,)}      # the repeat with word answers
 LEAST_LEFT = 0.3                    # a word that is mostly the answer's own direction is skipped
 NEW_WORDS, TEXT_TOKENS, FIRST_TEXT = 6, 30, 900
 
@@ -102,6 +112,15 @@ def questions(items, normal_rows, is_try):
         return sorted(others, key=lambda i: -normal[i["name"]]["log p answer"])
     chosen = [i for i in items if i["name"] in counted]
     random.Random(SEED).shuffle(chosen)
+    return chosen
+
+
+def word_questions(items, normal_rows, tried):
+    """The repeat: counted questions that version 4 did not try and whose answer is not a number."""
+    is_number = lambda answer: any(c.isdigit() for c in answer) or answer.lower() in NUMBERS
+    counted = set(next(r for r in normal_rows if r["id"] == "(counted)")["names"])
+    chosen = [i for i in items if i["name"] in counted - set(tried) and not is_number(i["answer"])]
+    random.Random(SEED + 1).shuffle(chosen)
     return chosen
 
 
@@ -256,7 +275,7 @@ def why_not(session, item):
     return wrong, prompt, run, top_word, starts
 
 
-def try_prompt(session, lens, item, kind, top, is_try):
+def try_prompt(session, lens, item, kind, top, is_try, runs=RUNS):
     """The normal run and all edited runs of this kind. Skips what the model gets wrong, but not in a quick try."""
     wrong, prompt, clean, clean_word, starts = why_not(session, item)
     row = {"id": f"{kind}/{item['name']}", "kind": kind, "question kind": item.get("kind"), "answer": item["answer"],
@@ -284,7 +303,7 @@ def try_prompt(session, lens, item, kind, top, is_try):
 
     # --- The edited runs ---
     changes, seed = {}, zlib.crc32(row["id"].encode())        # one fixed seed per prompt
-    for name in RUNS[kind]:
+    for name in runs[kind]:
         edits = (shuffled_replay(changes[PAPER], session.n_streams, seed) if name == TWIN
                  else removal_edits(directions, words, keep_answer=name == KEPT))
         changes[name] = {}
@@ -301,30 +320,37 @@ def is_right(row, name, which="main"):
     return row[name]["first word right"] if which == "main" else mentions(row[name]["text"], row["answer"])
 
 
-def run_all(session, lens, args, trials, normal_rows):
-    items = questions(load_items(), normal_rows, bool(args.limit))
+def run_all(session, lens, args, trials, normal_rows, tried=None):
+    """tried: only for the repeat with word answers, the names of all prompts version 4 has tried."""
+    repeat = tried is not None
+    items = (word_questions(load_items(), normal_rows, tried) if repeat
+             else questions(load_items(), normal_rows, bool(args.limit)))
+    texts = [t for t in load_text() if not repeat or t["name"] not in tried]
+    runs = WORD_RUNS if repeat else RUNS
+    # the repeat adds its own settings; those of version 4 stay as they are, so its file still fits
+    extra = {"word answers": True, "runs": runs, "early stop": None, "texts": [t["name"] for t in texts]} if repeat else {}
     trials.check_settings({"model": args.model, "layers": LAYERS, "top": args.top, "n_ctx": args.n_ctx,
                            "least left": LEAST_LEFT, "new words": NEW_WORDS, "text tokens": TEXT_TOKENS,
                            "repack": False, "first word edited": False, "version": 4,
                            "most per kind": MOST_PER_KIND, "quick try": bool(args.limit),
                            "early stop": [FIRST_STAGE, MOST_WRONG],
-                           "questions": [[i["name"], i["prompt"], i["answer"]] for i in items]})
+                           "questions": [[i["name"], i["prompt"], i["answer"]] for i in items], **extra})
 
     def row_of(item, kind):
         """The saved row of this prompt, or run it now."""
         name = f"{kind}/{item['name']}"
         if name not in trials.done:
             start = time.time()
-            row = try_prompt(session, lens, item, kind, args.top, bool(args.limit))
+            row = try_prompt(session, lens, item, kind, args.top, bool(args.limit), runs)
             row["seconds"] = round(time.time() - start, 1)
             trials.add(row)
             shown = row.get("skip") or ("  ".join(
-                f"{e}: {'right' if is_right(row, e) else 'WRONG'} {row[e]['text']!r}" for e in RUNS[kind])
+                f"{e}: {'right' if is_right(row, e) else 'WRONG'} {row[e]['text']!r}" for e in runs[kind])
                 if args.limit else "done")           # nobody looks at results that count before the end
             print(f"{name:<42} {shown}  ({row['seconds']:.0f}s)")
         return next(r for r in trials.rows if r["id"] == name)
 
-    prompts = {"two-step": iter(items), "text": iter(load_text())}
+    prompts = {"two-step": iter(items), "text": iter(texts)}
     goal = {kind: min(n, args.limit or n) for kind, n in WANTED.items()}
     counted, per_kind = {kind: [] for kind in goal}, {}
 
@@ -352,7 +378,7 @@ def run_all(session, lens, args, trials, normal_rows):
                 counted[kind].append(item)
 
     # --- Stage 1: the first 20 questions decide whether the rest is worth running. A rerun finds the decision ---
-    if not args.limit:
+    if not args.limit and not repeat:
         fill("two-step", FIRST_STAGE)
         if "(stage 1)" not in trials.done:
             first = [row_of(item, "two-step") for item in counted["two-step"]]
@@ -399,7 +425,7 @@ def apply_rule(two, given, text):
     failure = None
     if fall(two, PAPER) < 0.40 - 1e-9:
         failure = "two step answers fall by less than 40 points"
-    elif not clearly(ours, two[TWIN]):
+    elif TWIN in two and not clearly(ours, two[TWIN]):        # the repeat has no twin
         failure = "two step answers break, but not clearly more than under the shuffled twin"
     elif not clearly(ours, given[PAPER]):
         failure = "GENERAL DAMAGE OR THE ANSWER DELETED: not clearly more than with the answer given"
@@ -416,14 +442,15 @@ def apply_rule(two, given, text):
 def summary(rows, is_try=False):
     """Prints nothing about the results before the end. rows of a run that stopped have no "answer given" pairs."""
     by_id = {r["id"]: r for r in rows}
+    runs = by_id.get("(settings)", {}).get("runs", RUNS)
     decision = by_id.get("(stage 1)", {}).get("decision")
     stopped = decision == "stopped"
     if not is_try and not stopped and "(complete)" not in by_id:
         done = sum(r.get("kind") == "two-step" and "skip" not in r for r in rows)
-        print(f"{'stage 2' if decision else 'stage 1'} is not complete ({done} two-step questions done). "
+        print(f"{'the repeat' if runs != RUNS else 'stage 2' if decision else 'stage 1'} is not complete ({done} two-step questions done). "
               "Results are shown at the end.")
         return
-    used = {kind: [r for r in rows if r.get("kind") == kind and "skip" not in r] for kind in RUNS}
+    used = {kind: [r for r in rows if r.get("kind") == kind and "skip" not in r] for kind in runs}
     # --- Only whole pairs count, in the same order ---
     name_of = lambda r: r["id"].split("/", 1)[1]
     given = {name_of(r): r for r in used[GIVEN]}
@@ -434,13 +461,13 @@ def summary(rows, is_try=False):
     used[GIVEN] = [given[name_of(r)] for r in used["two-step"] if name_of(r) in given]
     if not any(used.values()):
         return
-    skipped = {kind: sum(r.get("kind") == kind and "skip" in r for r in rows) for kind in RUNS}
-    names, table = RUNS["two-step"], {}
+    skipped = {kind: sum(r.get("kind") == kind and "skip" in r for r in rows) for kind in runs}
+    names, table = runs["two-step"], {}
     for which, title in (("main", "MAIN SCORE: the first written word is the answer (text: top next word unchanged)"),
                          ("second", "second score: the answer stands anywhere in the 6 tokens"),
                          ("old", "old score: top next word unchanged")):
-        table[which] = {kind: {e: np.array([is_right(r, e, which) for r in used[kind]], bool) for e in RUNS[kind]}
-                        for kind in RUNS}
+        table[which] = {kind: {e: np.array([is_right(r, e, which) for r in used[kind]], bool) for e in runs[kind]}
+                        for kind in runs}
         print(f"\n{title}\n{'':<14}{'prompts':>8}{'skipped':>9}" + "".join(f"{e:>18}" for e in names))
         for kind, results in table[which].items():
             if used[kind] and not (which != "main" and kind == "text"):
@@ -450,14 +477,14 @@ def summary(rows, is_try=False):
     # --- Does an edit lift the answer? And how large is it? ---
     size = lambda r, e: np.mean([s / r["size of h"][l] for l, s in r[e]["change"].items()])
     print("\nmean change of the answer's log-probability (size of the change as a share of h, median, first word left out)")
-    for kind in RUNS:
+    for kind in runs:
         if used[kind]:
             cells = []
-            for e in RUNS[kind]:
+            for e in runs[kind]:
                 lift = np.mean([r[e]["log-probability of answer"] - r["clean"]["log-probability of answer"] for r in used[kind]])
                 cells.append(f"{e} {lift:+.2f} ({np.median([size(r, e) for r in used[kind]]):.1%})")
             print(f"  {kind:<14}" + "; ".join(cells))
-    along = {e: [r[e]["share along the answer"] for kind in RUNS for r in used[kind] if e in RUNS[kind]] for e in (PAPER, KEPT)}
+    along = {e: [r[e]["share along the answer"] for kind in runs for r in used[kind] if e in runs[kind]] for e in (PAPER, KEPT)}
     print(f"share of the change along the answer: PAPER {np.median(along[PAPER]):.1%} (median)"
           + (f", KEPT at most {max(along[KEPT]):.6f} (must be about 0)" if along[KEPT] else ""))
     skipped_words = [r["share of words skipped by KEPT"] for kind in ("two-step", GIVEN) for r in used[kind]]
@@ -480,7 +507,7 @@ def summary(rows, is_try=False):
     if is_try:
         print("\nRULE: none, this is a quick try on questions that do not count")
         return
-    two, given, text = (table["main"][kind] for kind in RUNS)
+    two, given, text = (table["main"][kind] for kind in runs)
     note = "; the lens's top 10 often did not hold the hidden word" if share_reached[PAPER] < 0.5 else ""
     if stopped:
         print(f"\n{(~two[PAPER]).sum()} of {len(two[PAPER])} questions are wrong under PAPER (stop at {MOST_WRONG} or fewer)")
@@ -489,12 +516,13 @@ def summary(rows, is_try=False):
     if not len(text[PAPER]):
         return
     print(f"\ntwo-step falls by {fall(two, PAPER):.0%} under PAPER and by {fall(two, KEPT):.0%} under KEPT")
-    for what, other in ((TWIN, two[TWIN]), (GIVEN, given[PAPER]), ("text", text[PAPER])):
+    twin = [(TWIN, two[TWIN])] if TWIN in two else []
+    for what, other in (*twin, (GIVEN, given[PAPER]), ("text", text[PAPER])):
         print(f"  PAPER beyond {what:<16} {other.mean() - two[PAPER].mean():+.0%}"
               + (f", exact McNemar p {mcnemar(two[PAPER], other):.4f}" if what != "text" else ""))
     full = len(two[PAPER]) >= WANTED["two-step"] and len(text[PAPER]) >= WANTED["text"]
     verdict = apply_rule(two, given, text)
-    print(f"RULE: {verdict}" + ("" if verdict.startswith("BREAKS") else note) + ("" if full else "  (fewer prompts than planned)"))
+    print(f"RULE{', repeat with word answers' if runs != RUNS else ''}: {verdict}" + ("" if verdict.startswith("BREAKS") else note) + ("" if full else "  (fewer prompts than planned)"))
 
 
 def main():
@@ -502,6 +530,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=["qwen4"], default="qwen4")
     parser.add_argument("--limit", type=int, help="a quick try on N questions that do not count (needs --tag)")
+    parser.add_argument("--word-answers", action="store_true", help="the repeat: new questions, no number answers")
     parser.add_argument("--top", type=int, default=10, help="how many directions to remove")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     parser.add_argument("--tag", default="", help="extra name for the results file")
@@ -510,15 +539,24 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     if args.limit and not args.tag:
         parser.error("--limit needs a --tag, so that the quick try has its own file")
+    if args.word_answers and (args.limit or args.top != 10):
+        parser.error("--word-answers has fixed settings: no --limit and no --top")
     # "v4": the versions with older rules have their own files
-    trials = Trials(f"remove_jspace_v4_{args.model}_top{args.top}" + (f"_{args.tag}" if args.tag else ""))
+    file = f"remove_jspace_v4_{args.model}_top{args.top}"
+    trials = Trials(file + ("_word_answers" if args.word_answers else "") + (f"_{args.tag}" if args.tag else ""))
     if not args.summary:
         normal_rows = Trials(f"two_step_normal_{args.model}").rows
         if "(counted)" not in {r["id"] for r in normal_rows}:
             sys.exit("run src/two_step_normal.py first: it makes the list of questions that count")
+        tried = None
+        if args.word_answers:
+            before = Trials(file)
+            if "(complete)" not in before.done:
+                sys.exit("the repeat needs the finished run of version 4: it must not use its questions again")
+            tried = {i.split("/", 1)[1] for i in before.done if "/" in i}
         preset = play.MODELS[args.model]
         session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)
-        run_all(session, play.Lens(preset["pack"]), args, trials, normal_rows)
+        run_all(session, play.Lens(preset["pack"]), args, trials, normal_rows, tried)
     if args.top != 10:
         print("NOTE: not the settings the rule was written for")
     is_try = next((r["quick try"] for r in trials.rows if "quick try" in r), bool(args.limit))

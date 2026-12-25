@@ -448,6 +448,26 @@ def check_remove_jspace():
                     part.add(r)
                 remove_jspace.run_all(model, lens, settings(None), report_tests.Trials(f"cut {cut}"), normal_rows)
                 assert [r["id"] for r in report_tests.Trials(f"cut {cut}").rows] == ids
+            # --- The repeat: new questions and texts, no numbers, fewer runs, the same edits ---
+            tried = {i.split("/", 1)[1] for i in ids if "/" in i}
+            again = lambda: report_tests.Trials("again")
+            remove_jspace.run_all(model, lens, settings(None), again(), normal_rows, tried)
+            new = again().rows
+            asked = [r for r in new if r.get("kind") == "two-step" and "skip" not in r]
+            assert asked and not {r["id"].split("/", 1)[1] for r in new if "/" in r["id"]} & tried
+            assert not any(c.isdigit() for r in asked for c in r["answer"])
+            assert sum(r.get("kind") == "answer given" for r in new) == len(asked) and new[-1]["id"] == "(complete)"
+            for r in new:
+                if "kind" in r and "skip" not in r:
+                    assert [e for e in ("PAPER", "PAPER, shuffled", "KEPT") if e in r] == list(remove_jspace.WORD_RUNS[r["kind"]])
+            assert "(stage 1)" not in {r["id"] for r in new} and "RULE, repeat with word answers" in shown(new)
+            assert "repeat is not complete" in shown(new[:5]) and "%" not in shown(new[:5])
+            remove_jspace.run_all(None, lens, settings(None), again(), normal_rows, tried)       # all done
+            # the edits are the same: an old question gives the same row under the fewer runs
+            old_row = next(r for r in rows if r["id"] == ids[1])
+            item = next(i for i in items if f"two-step/{i['name']}" == ids[1])
+            same = remove_jspace.try_prompt(model, lens, item, "two-step", 3, False, remove_jspace.WORD_RUNS)
+            assert all(same[e] == old_row[e] for e in ("PAPER", "KEPT")), "the repeat must not change the edits"
             # a model that does not need the hidden word: stopped, and it stays stopped
             easy = ThinkingModel(lens, {prompt: ("one-step", answer) for prompt, (_, answer) in answers.items()})
             remove_jspace.run_all(easy, lens, settings(None), report_tests.Trials("easy"), normal_rows)
@@ -477,6 +497,10 @@ def check_remove_jspace():
     assert "less than 40 points" in rule(25, 40, 40, 20, 0) and "REPLICATED" in rule(24, 40, 40, 20, 24)
     assert "shuffled twin" in rule(10, 19, 36, 18, 10) and "GENERAL DAMAGE" in rule(10, 38, 19, 18, 10)
     assert rule(10, 38, 36, 9, 10) == "FINDING 21 FAILED: text breaks as well"
+    no_twin = lambda paper, kept: remove_jspace.apply_rule(
+        {"PAPER": np.arange(40) < paper, "KEPT": np.arange(40) < kept}, {"PAPER": np.arange(40) < 36},
+        {"PAPER": np.arange(20) < 18})
+    assert no_twin(10, 20).endswith("REPLICATED") and "PARTLY" in no_twin(10, 38) and "FAILED" in no_twin(30, 38)
     assert rule(18, 20, 20, 20, 0, n=20).startswith("CANNOT BE JUDGED") and "REPLICATED" in rule(2, 20, 20, 20, 2, n=20)
     print("ok    removing the J-space: the edit, its twin, the answer's score, pairs, saving, resuming, the rule")
 
@@ -2092,6 +2116,7 @@ def check_protein_lens():
             self.runs += 1
             tokens = self.tokenize(prompt)
             states = {l: rng.normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+            states[39] = states[39][-1:]      # llama.cpp keeps only the final token in the last layer
             mine = [a for a, seq in sequences.items() if seq in prompt]
             if self.plant and mine:
                 word = self.words[protein_lens.PROTEINS[mine[0]][1][0]]
@@ -2128,8 +2153,9 @@ def check_protein_lens():
             assert gfp["layers"] == list(range(14, 39, 2)) and len(gfp["positions"]) == 5
             assert len(gfp["read"]["J-lens"]["top words"]) == 13 * 5
             # the picture: every layer at two tokens, the letters "ft" and the last one
-            assert len(gfp["picture"]["layers"]) == 40 and len(gfp["picture"]["positions"]) == 2
-            assert len(gfp["picture"]["read"]["J-lens"]["top words"]) == 80
+            # every layer but the last, which holds only its final token
+            assert gfp["picture"]["layers"] == list(range(39)) and len(gfp["picture"]["positions"]) == 2
+            assert len(gfp["picture"]["read"]["J-lens"]["top words"]) == 39 * 2
             assert gfp["picture"]["letters at token"] == min(gfp["picture"]["positions"])
             assert protein_lens.best_rank(gfp, protein_lens.GFP, "J-lens") == 1
             hits = protein_lens.hits_of(planted, "J-lens", list(sequences))
@@ -2140,7 +2166,7 @@ def check_protein_lens():
             out = shown(planted)
             assert "THE LENS READS THE FUNCTION" in out and "cannot name avGFP" not in out
             assert "avGFP READ" in out or "avGFP NOT READ" in out      # ties with a shuffle are luck here
-            assert "anecdote, avGFP only" in out and "layer 39" in out
+            assert "anecdote, avGFP only" in out and "layer 38" in out and "layer 39" not in out
             # resuming changes nothing
             model.runs = 0
             protein_lens.run_all(model, lens, args, report_tests.Trials("planted"))
