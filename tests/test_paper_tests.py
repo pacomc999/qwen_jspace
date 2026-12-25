@@ -22,6 +22,7 @@ import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
 import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
+import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
 import play  # noqa: E402
 import prefix_test  # noqa: E402
@@ -1814,6 +1815,112 @@ def check_asked_or_not():
     print("ok    asked or not: questions, normal runs first, 15 runs, D of both facts, inside, the rule")
 
 
+def check_logit_large_set():
+    global WIDTH
+    old_width, old_root, WIDTH = WIDTH, report_tests.ROOT, 160          # wide, so that answers and words differ
+    items = two_step_normal.load_items()[::12]
+
+    class Model(ThinkingModel):
+        """Holds the hidden word at layer 20, along its J direction. Each answer follows its word there."""
+        drift = 0.0
+        def run(self, prompt, new_words=0, edits=None, edit_new_tokens=True):
+            assert not (edits and edit_new_tokens)
+            self.runs += 1
+            tokens, item = self.tokenize(prompt), next(i for i in items if i["prompt"] in prompt)
+            states = {l: np.random.default_rng(l).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+            vector = lambda key: self.lens.unembed[self.tokenize(" " + item[key])[0]]
+            states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (10 * vector("hidden"))
+            clean = {l: h.copy() for l, h in states.items()}
+            for layer, edit in (edits or {}).items():
+                assert 15 <= layer <= 36
+                states[layer] = edit(states[layer], list(range(len(tokens))))
+                assert (states[layer][0] == clean[layer][0]).all(), "the first word must never be edited"
+            reading, scores = self.lens.J(20) @ states[20][-1], np.zeros(VOCAB, np.float32)
+            for word, answer in (("hidden", "answer"), ("word 1", "answer 1"), ("word 2", "answer 2")):
+                for start in answer_starts(self, item[answer]):
+                    scores[start] = reading @ vector(word)
+            scores[answer_starts(self, item["answer"])] += self.drift
+            return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, new_tokens=[0, 0], text=" hm")
+
+    try:
+        pick, lens = np.random.default_rng(12), FakeLens()
+        lens.matrices = pick.normal(size=(40, WIDTH, WIDTH * STREAMS)).astype(np.float32)
+        words = pick.normal(size=(VOCAB, WIDTH))
+        lens.unembed = (words / np.linalg.norm(words, axis=1, keepdims=True)).astype(np.float32)
+        lens.eps, lens.mixer = 1e-6, {"norm": np.ones((STREAMS, WIDTH)), "down": pick.normal(size=(5, STREAMS * WIDTH)) * 0.1,
+                                      "up": pick.normal(size=(STREAMS * WIDTH, 5)) * 0.1}
+        states = {l: pick.normal(size=(6, WIDTH * STREAMS)).astype(np.float32) for l in range(15, 37)}
+        # the fast way to the logit directions must give the same as the plain one
+        lens.mixer["norm"] = pick.uniform(0.5, 2, (STREAMS, WIDTH))
+        some = list(range(5, 45))
+        assert np.allclose(logit_large_set.many_logit_directions(lens, states[15], some),
+                           experiment_tools.logit_directions(lens, states[15], some), atol=1e-5)
+        model = Model(lens, {})
+        normal = [{"id": i["name"], "prompt": i["prompt"]} for i in items] + [{"id": "(counted)", "names": [i["name"] for i in items]}]
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT, old_load, old_most = Path(folder), two_step_swaps.load_items, logit_large_set.MOST_PER_KIND
+            two_step_swaps.load_items, logit_large_set.MOST_PER_KIND = lambda: items, 1
+            try:
+                args = Namespace(model="qwen4", limit=None, n_ctx=128)
+                two_step_swaps.run_all(model, lens, args, report_tests.Trials("j"), normal)
+                j_rows = report_tests.Trials("j").rows
+                model.runs = 0
+                logit_large_set.run_all(model, lens, args, report_tests.Trials("logit"), j_rows, states)
+                rows = report_tests.Trials("logit").rows
+                n = len(rows) - 2
+                assert model.runs == 5 * n and n == len({i["kind"] for i in items})
+                logit_large_set.run_all(None, lens, args, report_tests.Trials("logit"), j_rows, states)      # all done
+                print("--- half done:")
+                logit_large_set.summary(rows[:6], j_rows, False)
+                print("--- all done:")
+                logit_large_set.summary(rows, j_rows, False)
+                # the quick try: other questions, and J once more, equal to the saved runs
+                args.limit = 2
+                logit_large_set.run_all(model, lens, args, report_tests.Trials("try"), j_rows, states)
+                tried = report_tests.Trials("try").rows
+                logit_large_set.summary(tried, j_rows, True)
+                assert not {r["id"] for r in tried if "versions" in r} & {r["id"] for r in rows if "versions" in r}
+                assert all(r["gap to the saved J swaps"] < 1e-3 for r in tried if "versions" in r)
+                # a model that gives other numbers today must stop the test, and save nothing
+                model.drift = 0.5
+                try:
+                    logit_large_set.run_all(model, lens, args, report_tests.Trials("other"), j_rows, states)
+                    raise AssertionError("must stop")
+                except SystemExit as stop:
+                    assert "J must be run again" in str(stop)
+                assert not any("versions" in r for r in report_tests.Trials("other").rows)
+            finally:
+                two_step_swaps.load_items, logit_large_set.MOST_PER_KIND = old_load, old_most
+        saved = {r["id"]: r for r in j_rows}
+        for r in (r for r in rows if "versions" in r):
+            for number in "12":
+                j = saved[r["id"]]["versions"][f"swap {number}"]["change"]
+                equal = r["versions"][f"logit {number}, equal length"]["change"]
+                assert list(j) == list(equal) and all(abs(j[l] - equal[l]) < 0.01 for l in j)
+    finally:
+        WIDTH, report_tests.ROOT = old_width, old_root
+
+    # --- The rule with made-up numbers: D of J is 5 ---
+    def rule(as_is, equal, n=120, n_low=60, low_equal=None, bad_kinds=0, noise=1.0):
+        luck, i = np.random.default_rng(4), np.arange(n)
+        spread = lambda mean: mean + noise * luck.normal(size=n)
+        low, same = i < n_low, spread(equal)
+        if low_equal is not None:
+            same = np.where(low, spread(low_equal), same)
+        same = np.where(i % 20 < bad_kinds, 5.4, same)
+        return logit_large_set.apply_rule(np.full(n, 5.0), spread(as_is), same, [f"w{k % 100}" for k in i],
+                                          [f"k{k % 20}" for k in i], low)[0]
+    assert rule(2, 3) == "J MORE CAUSAL IN SWAPS; not only a push on the answer"
+    assert rule(8, 7) == "LOGIT MORE CAUSAL; not only a push on the answer"
+    assert rule(2, 3, low_equal=5).endswith("it may be only a push on the answer")
+    assert rule(2, 3, low_equal=5, n_low=30).endswith("cannot be judged")
+    assert rule(2, 5) == "PARTLY: J more causal, but only as they are" and "at equal length; not only" in rule(5, 3)
+    assert rule(2, 8).startswith("DEPENDS ON LENGTH: J wins as they are, LOGIT")
+    assert rule(5, 5) == "NO DIFFERENCE SHOWN: about equal" and rule(5, 5, noise=9) == "NO DIFFERENCE SHOWN"
+    assert "few kinds" not in rule(2, 3, bad_kinds=5) and "carried by a few kinds" in rule(2, 3, bad_kinds=6)
+    print("ok    logit on the large set: the list, 5 runs, equal lengths, J as saved, stopping, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1841,6 +1948,7 @@ def main():
     check_two_step_normal()
     check_two_step_swaps()
     check_asked_or_not()
+    check_logit_large_set()
     print("PASS")
 
 
