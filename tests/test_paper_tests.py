@@ -28,6 +28,7 @@ import list_second_run  # noqa: E402
 import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
 import play  # noqa: E402
+import protein_lens  # noqa: E402
 import prefix_test  # noqa: E402
 import remove_jspace  # noqa: E402
 import report_tests  # noqa: E402
@@ -2041,6 +2042,118 @@ def check_list_second_run():
     print("ok    second list run: places, outputs, shares, saving, the four rules")
 
 
+def check_protein_lens():
+    """Reading a protein from its letters, with a made-up model that holds the right word."""
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float16)
+    sequences = protein_lens.load_proteins()
+    assert len(sequences) == 9 and len(sequences[protein_lens.GFP]) == 238
+    assert max(map(len, sequences.values())) == protein_lens.MOST_LETTERS
+
+    # --- The words: all single tokens, none shared, and no sequence spells one ---
+    all_words = [w for _, words in protein_lens.PROTEINS.values() for w in words]
+    assert len(set(all_words)) == len(all_words), "a word is used by two proteins"
+    for accession, letters in sequences.items():
+        assert not protein_lens.gives_it_away(letters, protein_lens.PROTEINS[accession][1])
+    assert protein_lens.gives_it_away("MSKGFPA", ("GFP", "ab")) == ["GFP"]
+
+    # --- Shuffles: the same letters, always the same draw, and not the real order ---
+    letters = sequences[protein_lens.GFP]
+    first = protein_lens.shuffled(letters, 0)
+    assert sorted(first) == sorted(letters) and first != letters
+    assert first == protein_lens.shuffled(letters, 0) and first != protein_lens.shuffled(letters, 1)
+
+    class ProteinModel:
+        """Knows every word as one token. At the planted layers it says the sequence's own first word."""
+        plant, says_name = True, True
+
+        def __init__(self):
+            self.words = {w: 11 + n for n, w in enumerate(all_words)}
+            self.by_id = {i: " " + w for w, i in self.words.items()}
+            self.runs = 0
+
+        def tokenize(self, text):
+            if text.startswith(" ") and text[1:] in self.words:
+                return [self.words[text[1:]]]
+            return [1 + (n % 7) for n in range(max(2, len(text) // 2))]
+
+        def piece(self, token):
+            return self.by_id.get(int(token), f"<{token}>")
+
+        def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
+            assert edits is None, "this test must not edit anything"
+            self.runs += 1
+            tokens = self.tokenize(prompt)
+            states = {l: rng.normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+            mine = [a for a, seq in sequences.items() if seq in prompt]
+            if self.plant and mine:
+                word = self.words[protein_lens.PROTEINS[mine[0]][1][0]]
+                for layer in range(20, 40, protein_lens.LAYER_STEP):
+                    states[layer][-1] = np.linalg.pinv(lens.J(layer)) @ (50 * lens.unembed[word].astype(np.float32))
+            name = protein_lens.PROTEINS[mine[0]][0] if mine else "nothing"
+            return Namespace(prompt_tokens=tokens, residuals=states,
+                             text=f" {name}" if self.says_name else " some protein")
+
+    # --- One walk through the words must give the same as the two plain ways ---
+    rows = rng.normal(size=(6, WIDTH)).astype(np.float32)
+    ids, ranks = protein_lens.top_and_ranks(lens, rows, [5, 400, 8999], top=5)
+    scores = rows @ lens.unembed.astype(np.float32).T
+    assert (ids == np.argsort(-scores, axis=1)[:, :5]).all()
+    assert np.abs(ranks - token_ranks(lens, rows, [5, 400, 8999])).max() <= 1
+
+    def shown(rows, is_try=False):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            protein_lens.summary(rows, is_try)
+        return text.getvalue()
+
+    model, old_root = ProteinModel(), report_tests.ROOT
+    args = Namespace(model="qwen4", limit=None, n_ctx=320)
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT = Path(folder)
+            protein_lens.run_all(model, lens, args, report_tests.Trials("planted"))
+            planted = report_tests.Trials("planted").rows
+            # 9 proteins: a real run, 2 shuffles and the open question each, plus settings and the end mark
+            assert len(planted) == 9 * 4 + 2 and model.runs == 9 * 4
+            gfp = next(r for r in planted if r["id"] == f"{protein_lens.GFP}/real")
+            assert gfp["layers"] == list(range(0, 40, 2)) and len(gfp["positions"]) == 2
+            assert len(gfp["picture"]["layers"]) == 40 and len(gfp["read"]["J-lens"]["top words"]) == 40
+            assert protein_lens.best_rank(gfp, protein_lens.GFP, "J-lens") == 1
+            hits = protein_lens.hits_of(planted, "J-lens", list(sequences))
+            # in this small made-up vocabulary another sequence can reach rank 1 by luck, so 8 of 9 is enough
+            assert sum(hits.values()) >= 8 and hits[protein_lens.GFP], f"the planted word was not read: {hits}"
+            out = shown(planted)
+            assert "THE LENS READS THE PROTEIN'S FUNCTION" in out and "cannot name avGFP" not in out
+            assert "anecdote, avGFP only" in out and "layer 39" in out
+            # resuming changes nothing
+            model.runs = 0
+            protein_lens.run_all(model, lens, args, report_tests.Trials("planted"))
+            assert model.runs == 0 and len(report_tests.Trials("planted").rows) == len(planted)
+            # broken off: no numbers yet
+            assert "Results are shown when all are done" in shown(planted[:20]) and "RULE" not in shown(planted[:20])
+
+            # --- A model that holds nothing and cannot name avGFP ---
+            model.plant, model.says_name = False, False
+            protein_lens.run_all(model, lens, args, report_tests.Trials("noise"))
+            out = shown(report_tests.Trials("noise").rows)
+            assert "NOTHING SEEN" in out and "cannot name avGFP" in out and "named" not in out.split("RULE")[1]
+            # --- A quick try: 2 proteins, no shuffles, no rule ---
+            args.limit = 2
+            protein_lens.run_all(model, lens, args, report_tests.Trials("try"))
+            rows = report_tests.Trials("try").rows
+            assert len(rows) == 2 * 2 + 2 and "RULE: none" in shown(rows, True)
+    finally:
+        report_tests.ROOT = old_root
+
+    # --- The rule in words ---
+    rule = protein_lens.apply_rule
+    assert rule(4, 0, True, 9).startswith("THE LENS READS") and rule(3, 0, True, 9).startswith("NOTHING SEEN")
+    assert "the logit lens does the same" in rule(4, 4, True, 9) and "logit lens" not in rule(4, 3, True, 9)
+    assert rule(5, 0, False, 9).endswith("says nothing about the lens")
+    print("ok    protein lens: words, shuffles, both lenses, the picture, saving, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -2070,6 +2183,7 @@ def main():
     check_asked_or_not()
     check_logit_large_set()
     check_list_second_run()
+    check_protein_lens()
     print("PASS")
 
 
