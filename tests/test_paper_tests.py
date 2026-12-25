@@ -16,6 +16,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import language_swap  # noqa: E402
 import active_words  # noqa: E402
+import asked_or_not  # noqa: E402
 import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
@@ -1696,6 +1697,123 @@ def check_two_step_swaps():
     print("ok    two step swaps: 9 runs, own answers, lengths, nothing shown before the end, the rule")
 
 
+def check_asked_or_not():
+    global WIDTH
+    old_width, old_root, WIDTH = WIDTH, report_tests.ROOT, 160          # wide, so that answers and words differ
+    counted = {i["name"] for i in two_step_normal.load_items()}
+
+    class Model(ThinkingModel):
+        """Holds the hidden word at layer 20. The asked fact follows it fully, the other fact by `share`."""
+        share, inside, broken = 0.0, 0.0, None
+        def run(self, prompt, new_words=0, edits=None, edit_new_tokens=True):
+            assert not (edits and edit_new_tokens)
+            self.runs += 1
+            self.edited_runs += bool(edits)
+            tokens = self.tokenize(prompt)
+            item, name = next((q, n) for q in self.questions for n, text in q["prompts"].items() if text == prompt.rstrip())
+            states = {l: np.random.default_rng(l).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32) for l in range(40)}
+            vector = lambda word: self.lens.unembed[self.tokenize(" " + word)[0]]
+            states[20][-1] = np.linalg.pinv(self.lens.J(20)) @ (10 * vector(item["words"][0]))
+            clean = {l: h.copy() for l, h in states.items()}
+            for layer, edit in (edits or {}).items():
+                assert 15 <= layer <= 36
+                states[layer] = edit(states[layer], list(range(len(tokens))))
+                assert (states[layer][0] == clean[layer][0]).all(), "the first word must never be edited"
+            held = self.lens.J(20) @ states[20][-1]
+            asked, scores = {"ASKED": "b", "OTHER": "a", "NEUTRAL": None}[name], np.zeros(VOCAB, np.float32)
+            for fact, answers in item["answers"].items():
+                for word, answer in zip(item["words"], answers):
+                    strength = held @ vector(word) * (1 if fact == asked else self.share)
+                    for start in answer_starts(self, answer):
+                        scores[start] = strength
+                    # after the edit the lens can read the other fact too, whatever is said
+                    for layer in (37, 38):
+                        clean[layer][-1] += self.inside * held @ vector(word) * self.lens.concept(layer, answer_starts(self, answer)[0])
+            best = max((a for answers in item["answers"].values() for a in answers), key=lambda a: scores[answer_starts(self, a)[0]])
+            return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, new_tokens=[0, 0],
+                             text=" nothing" if item["name"] == self.broken else f" {best}")
+
+    try:
+        pick, lens = np.random.default_rng(12), FakeLens()
+        lens.matrices = pick.normal(size=(40, WIDTH, WIDTH * STREAMS)).astype(np.float32)
+        words = pick.normal(size=(VOCAB, WIDTH))
+        lens.unembed = (words / np.linalg.norm(words, axis=1, keepdims=True)).astype(np.float32)
+        model = Model(lens, {})
+        model.edited_runs = 0
+        questions, spare = asked_or_not.build(model, two_step_normal.load_items(), counted)
+        assert (questions, spare) == asked_or_not.build(model, two_step_normal.load_items(), counted), "always the same list"
+        assert not {q["name"] for q in questions} & {q["name"] for q in spare} and len(questions) >= 40
+        for q in questions:
+            groups = [set(answer_starts(model, a)) for answers in q["answers"].values() for a in answers]
+            assert len(set.union(*groups)) == sum(map(len, groups)) and len(set(q["words"])) == 3, "answers start alike"
+            for side in "ab":
+                assert q["answers"][side] == [asked_or_not.KINDS[q[side]]["facts"][w] for w in q["words"]]
+        # a short list with every kind, for the runs
+        short = [q for kind in asked_or_not.PLAN for q in [q for q in questions if q["b"] == kind][:2]]
+        model.questions, model.broken = questions + spare, short[3]["name"]
+        normal_rows = [{"id": "(counted)", "names": list(counted)}]
+        with tempfile.TemporaryDirectory() as folder:
+            report_tests.ROOT, old_build, old_limits = Path(folder), asked_or_not.build, (asked_or_not.FEWEST, asked_or_not.FEWEST_WORDS)
+            asked_or_not.build = lambda *_: (short, spare)
+            try:
+                args = Namespace(model="qwen4", limit=None, n_ctx=128)
+                asked_or_not.run_all(model, lens, args, report_tests.Trials("few"), normal_rows)
+                assert model.edited_runs == 0, "too few questions: no edited run"
+                asked_or_not.FEWEST, asked_or_not.FEWEST_WORDS = 5, 5
+                results = {}
+                for tag, model.share, model.inside in (("only", 0.0, 0.0), ("held", 0.0, 1.0), ("all", 0.9, 0.0)):
+                    model.runs = 0
+                    asked_or_not.run_all(model, lens, args, report_tests.Trials(tag), normal_rows)
+                    assert model.runs == 2 * len(short) + 15 * (len(short) - 1)
+                    results[tag] = report_tests.Trials(tag).rows
+                asked_or_not.run_all(None, lens, args, report_tests.Trials("all"), normal_rows)         # all done
+                print("--- half done:")
+                asked_or_not.summary(results["only"][:16], False)
+                print("--- all done:")
+                asked_or_not.summary(results["all"], False)
+                args.limit = 1
+                asked_or_not.run_all(model, lens, args, report_tests.Trials("try"), normal_rows)
+                asked_or_not.summary(report_tests.Trials("try").rows, True)
+            finally:
+                asked_or_not.build, (asked_or_not.FEWEST, asked_or_not.FEWEST_WORDS) = old_build, old_limits
+        d = {tag: {(p, f, v): asked_or_not.d_measure([r for r in rows if "taken out" in r], p, f, v)
+                   for p in asked_or_not.PROMPTS for f in "ab" for v in ("whole", "trimmed")} for tag, rows in results.items()}
+        for tag, table in d.items():
+            assert (table["ASKED", "b", "trimmed"] > 1).all() and (table["OTHER", "a", "trimmed"] > 1).all()
+            other = table["OTHER", "b", "trimmed"]
+            assert (other > 1).all() if tag == "all" else np.abs(other).max() < 1e-3
+        used = [r for r in results["held"] if "taken out" in r]
+        assert model.broken not in {r["id"] for r in used} and len(used) == len(short) - 1
+        assert asked_or_not.inside_measure(used, "OTHER", "trimmed")[0].min() > 0.5
+        assert abs(asked_or_not.inside_measure(used, "OTHER", "trimmed")[1]).max() < 0.05
+        for r in used:
+            assert len(r["taken out"]) >= 6 and all(len(p) == 7 for p in r["prompts"].values())   # 5 runs each
+    finally:
+        WIDTH, report_tests.ROOT = old_width, old_root
+
+    # --- The rule with made-up numbers ---
+    def rule(n=45, words=25, asked=3, other=0, a=3, neutral=0, last=0, rest=0, low_other=None, one_kind=False):
+        luck, kinds = np.random.default_rng(3), np.array(list(asked_or_not.PLAN))[np.arange(n) % 5]
+        like = np.where(np.arange(n) % 2, 0.1, 0.5)
+        noisy = lambda mean: mean + 0.5 * luck.normal(size=n)
+        d = {"ASKED": noisy(asked), "OTHER": noisy(other), "NEUTRAL": noisy(neutral), "a in OTHER": noisy(a),
+             "inside, last word": noisy(last), "inside, other words": noisy(rest)}
+        if low_other is not None:
+            d["OTHER"] = np.where(like < 0.2, noisy(low_other), d["OTHER"])
+        if one_kind:
+            d["OTHER"] = np.where(kinds == "first letter", noisy(8 * other), noisy(-0.2))
+        return asked_or_not.apply_rule(d, [f"w{i % words}" for i in range(n)], kinds, like)[0]
+    assert rule() == "ONLY THE ASKED FACT REACHES THE OUTPUT; inside, the lens does not see the other fact"
+    assert "a little comes along" in rule(other=0.6) and "without a question" in rule(neutral=2)
+    assert "comes along inside (last word) and is held back" in rule(last=1) and "(other words)" in rule(rest=1)
+    assert rule(other=2.6) == "OTHER FACTS COME ALONG" and rule(other=1.2).startswith("BOTH") and ";" not in rule(other=1.2)
+    assert rule(other=3, low_other=0, asked=2).endswith("could be likeness to the asked answer")
+    assert "carried by a few kinds" in rule(n=60, words=60, other=1, one_kind=True)
+    assert rule(asked=0).endswith("in ASKED") and rule(a=0).endswith("in OTHER")
+    assert "too few" in rule(n=29) and "too few" in rule(words=19)
+    print("ok    asked or not: questions, normal runs first, 15 runs, D of both facts, inside, the rule")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1722,6 +1840,7 @@ def main():
     check_trim_control()
     check_two_step_normal()
     check_two_step_swaps()
+    check_asked_or_not()
     print("PASS")
 
 
