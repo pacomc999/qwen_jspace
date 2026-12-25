@@ -11,7 +11,7 @@ The same clue, hidden word and two swaps stand in three prompts:
 In each we ask how far the two swaps drive the two answers of b apart, as in two_step_swaps.py:
     D = [log p(answer 1) - log p(answer 2) after swap 1  -  the same after swap 2] / 2
 If D of b is as large in OTHER as in ASKED, the word brought the fact along although nobody asked. If it is
-near 0 in OTHER, the model looked it up because of the question.
+near 0 in OTHER, only the fact that is asked for reaches the output.
 
 Questions: the counted list of two_step_normal.py, where the hidden word also has a fact of another kind.
 The two swap words are drawn anew with a fixed seed, because both facts need answers with different
@@ -381,12 +381,16 @@ def summary(rows, is_try):
                 cells.append(f"{x.mean():+.2f} ({ends[0]:+.2f} to {ends[1]:+.2f})")
             print(f"{name + ', ' + version:<26}" + "".join(f"{c:>30}" for c in cells))
     table = {p: d_measure(used, p, "b", TRIMMED) for p in PROMPTS}
-    print(f"\n{'trimmed D of b, per kind':<26}{'questions':>10}" + "".join(f"{p:>10}" for p in PROMPTS))
+    print(f"\n{'trimmed D of b, per kind':<26}{'questions':>10}" + "".join(f"{p:>10}" for p in PROMPTS) + f"{'p of OTHER':>12}")
     groups = [(k, kinds == k) for k in PLAN if (kinds == k).any()]
+    # the two state kinds are half of the questions, and each is the other's OTHER fact
+    of_state = np.isin(kinds, ("state capital", "postal code"))
+    groups += [("country kinds", ~of_state), ("state kinds", of_state)]
     groups += [(f"likeness under {LOW}", abs(like) < LOW), (f"likeness {LOW} and up", abs(like) >= LOW)]
     for name, group in groups:
         if group.any():
-            print(f"{name:<26}{group.sum():>10}" + "".join(f"{table[p][group].mean():>+10.2f}" for p in PROMPTS))
+            print(f"{name:<26}{group.sum():>10}" + "".join(f"{table[p][group].mean():>+10.2f}" for p in PROMPTS)
+                  + f"{grouped_p(table['OTHER'][group], np.array(hidden)[group]):>12.4f}")
 
     # --- Inside ---
     print(f"\nD of b as the lens reads it in layers {INSIDE[0]} and {INSIDE[1]}, trimmed (another scale than above)")
