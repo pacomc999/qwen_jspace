@@ -27,7 +27,7 @@ minus D(logit). Tests flip signs for all questions of a hidden word together, 90
   DEPENDS ON LENGTH        opposite winners
   NO DIFFERENCE SHOWN      neither. "About equal" only if the whole 90% interval at equal length lies
                            between -0.8 and +0.8
-Added for a winner at equal length:
+Added for a winner at equal length (not under DEPENDS ON LENGTH):
   "not only a push on the answer"  if the lead also holds, p < 0.01, in the LOW questions: overlap of the words
                            with the answers under 0.2 in size for the J directions AND for the logit
                            directions, worked out before any run. With fewer than 40 LOW questions a
@@ -235,7 +235,8 @@ def apply_rule(j, logit, equal, hidden, kinds, low):
     if plain and plain == same_length:
         verdict = f"{plain} MORE CAUSAL" + (" IN SWAPS" if plain == "J" else "")
     elif plain and same_length:
-        verdict = f"DEPENDS ON LENGTH: {plain} wins as they are, {same_length} at equal length"
+        # two winners: the notes below would speak about only one of them
+        return f"DEPENDS ON LENGTH: {plain} wins as they are, {same_length} at equal length", numbers
     elif plain or same_length:
         verdict = f"PARTLY: {plain or same_length} more causal, but only {'as they are' if plain else 'at equal length'}"
     else:
@@ -272,6 +273,8 @@ def summary(rows, j_rows, is_try):
     size = lambda r, v: np.linalg.norm(list(r["versions"][v]["change"].values()))
     share = lambda names: np.median([size(r, v) / size(s, j) for r, s in zip(used, saved) for v, j in zip(names, SWAPS)])
     print(f"length of the change as a share of J's: logit {share(LOGIT):.2f}, equal length {share(EQUAL):.2f}")
+    if share(LOGIT) < 0.5:
+        print("the logit change was scaled more than twofold")
     if is_try:
         print("A quick try on questions that do not count: no effects and no rule.")
         return

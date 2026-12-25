@@ -1915,7 +1915,7 @@ def check_logit_large_set():
     assert rule(2, 3, low_equal=5).endswith("it may be only a push on the answer")
     assert rule(2, 3, low_equal=5, n_low=30).endswith("cannot be judged")
     assert rule(2, 5) == "PARTLY: J more causal, but only as they are" and "at equal length; not only" in rule(5, 3)
-    assert rule(2, 8).startswith("DEPENDS ON LENGTH: J wins as they are, LOGIT")
+    assert rule(2, 8) == "DEPENDS ON LENGTH: J wins as they are, LOGIT at equal length"
     assert rule(5, 5) == "NO DIFFERENCE SHOWN: about equal" and rule(5, 5, noise=9) == "NO DIFFERENCE SHOWN"
     assert "few kinds" not in rule(2, 3, bad_kinds=5) and "carried by a few kinds" in rule(2, 3, bad_kinds=6)
     print("ok    logit on the large set: the list, 5 runs, equal lengths, J as saved, stopping, the rule")
