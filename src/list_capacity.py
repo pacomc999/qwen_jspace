@@ -68,14 +68,14 @@ def word_pools(session):
             **{name: usable(pools[name], 100) for name in ("countries", "names", "cities")}}
 
 
-def make_lists(pools):
-    """All 16 lists, kinds in turn, always the same: name, words, and control words."""
+def make_lists(pools, seed=""):
+    """All 16 lists, kinds in turn, always the same: name, words, and control words. Another seed: other words."""
     lists = []
     for number in range(max(map(len, KINDS.values()))):
         for kind, sources in KINDS.items():
             if number >= len(sources):
                 continue
-            pick, words, control = random.Random(f"{kind}/{number}"), [], []
+            pick, words, control = random.Random(f"{seed}{kind}/{number}"), [], []
             families = sources[number].split("/")
             size = LENGTH // len(families)
             for family in families:

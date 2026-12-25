@@ -22,6 +22,7 @@ import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
 import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
+import list_second_run  # noqa: E402
 import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
 import play  # noqa: E402
@@ -1921,6 +1922,78 @@ def check_logit_large_set():
     print("ok    logit on the large set: the list, 5 runs, equal lengths, J as saved, stopping, the rule")
 
 
+def check_list_second_run():
+    x = list_second_run
+    # --- Shares: places that do not count, guessed words and the word itself are left out ---
+    saved = {"layers": np.array([20, 33]), "J_lens": np.full((2, 88, 80), 100), "output": np.full((88, 80), 100),
+             "output_top_is_comma": np.arange(88) % 2 == 0}
+    saved["J_lens"][1, 20, [20, 21, 22, 60]] = 25                      # place 20, layer 33: four words shown
+    saved["output"][20, 22] = 25                                       # one of them is the model's guess
+    share = lambda layers, places, words=x.not_read: x.share_at_words(saved, layers, places, words)
+    assert share((15, 36), [20]) == 2 / (19 + 40 - 1) and share((15, 29), [20]) == 0
+    assert share((15, 36), [20, 21]) == share((15, 36), [20]) and share((15, 36), [21]) is None
+    assert share((15, 36), [20], lambda c: [20]) is None, "the word at the place itself never counts"
+    assert list(x.read_before(5)) == [0, 1, 2] and list(x.old_family(24)) == [*range(20), *range(40, 60)]
+    scores = np.array([[5.0, 1, 3, 4]])
+    assert x.output_ranks(scores, [0, 1, 3]).tolist() == [[1, 4, 2]]
+
+    # --- The rules ---
+    assert x.more_than_next([0.3] * 5 + [0.05], [0.05] * 6) == "MORE THAN THE NEXT WORD"
+    assert x.more_than_next([0.3] * 4 + [0.05] * 2, [0.05] * 6).startswith("may be only")
+    assert x.more_than_next([0.3] * 6, [0.12] * 6).startswith("may be only") and "CANNOT" in x.more_than_next([None], [0.1])
+    assert x.category_changes([0.4] * 4, [0.1] * 3 + [0.3]) == "CATEGORY CHANGES"
+    assert x.category_changes([0.4] * 4, [0.1] * 2 + [0.3] * 2).startswith("not shown")
+    assert x.category_changes([0.05] * 4, [0] * 4).startswith("NOT JUDGED")
+    assert x.category_changes([0.4, None, None, 0.4], [0.1] * 4).startswith("CANNOT")
+    assert x.tells_read([0.02] * 6).startswith("the lens does not") and x.tells_read([0.1] * 5 + [0]) == "the lens tells read from unread"
+    assert x.tells_read([0.2] * 4 + [0] * 2) == "unclear" and x.tells_read([-0.2] * 6) == "unclear"
+
+    # --- Start to end: a model that holds the whole family at every word, but expects a comma ---
+    lens = FakeLens()
+    lens.unembed = (lens.unembed / np.linalg.norm(lens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+
+    class Model(FakeModel):
+        """The lens finds the word after next at layer 20. The output is a comma after a word."""
+        piece = ThinkingModel.piece
+
+        def run_with_outputs(self, tokens):
+            run = self.run(tokens)
+            comma = self.tokenize(",")[0]
+            scores = np.random.default_rng(1).normal(size=(len(tokens), VOCAB)).astype(np.float32) * 0.1
+            for place in range(2, len(tokens) - 4):
+                following = tokens[place + 1]
+                scores[place, following] = 9
+                if following == comma:
+                    run.residuals[20][place] = np.linalg.pinv(lens.J(20)) @ (50 * lens.unembed[tokens[place + 4]])
+            return run, scores
+
+    old_root = report_tests.ROOT
+    with tempfile.TemporaryDirectory() as folder:
+        report_tests.ROOT = Path(folder)
+        try:
+            model, args = Model(), Namespace(model="qwen4", smoke=False, n_ctx=128)
+            first = list_capacity.make_lists(list_capacity.word_pools(model))
+            new, smoke = x.build(model), x.build(model, "smoke/")
+            assert [i["id"] for i in new] == [i["id"] for i in first] and len(new) == 16
+            assert not any(a["words"] == b["words"] for a in new for b in [*first, *smoke])
+            x.run_all(model, lens, args, report_tests.Trials("fake"))
+            x.run_all(model, lens, args, report_tests.Trials("fake"))
+            rows, files = report_tests.Trials("fake").rows, Path(folder) / "results/report_tests/fake"
+            assert model.runs == 16 and all(r["places that count"] == 1 for r in rows if "words" in r)
+            print("--- half done:")
+            x.summary(rows[:9], files, [])
+            print("--- all done:")
+            x.summary(rows, files, [])
+            one = x.load(rows[2], files)
+            assert one["J_lens"].shape == (24, 88, 80) and one["output"].shape == (88, 80)
+            for c in range(3, 37):          # layer 20 is the sixth saved layer; the list word two places on
+                assert one["J_lens"][5, c, c + 2] == 1
+                assert one["output"][40 + c, c + 1] == 1, "at a comma the next word is expected"
+        finally:
+            report_tests.ROOT = old_root
+    print("ok    second list run: places, outputs, shares, saving, the four rules")
+
+
 def main():
     check_word_scan()
     check_staying()
@@ -1949,6 +2022,7 @@ def main():
     check_two_step_swaps()
     check_asked_or_not()
     check_logit_large_set()
+    check_list_second_run()
     print("PASS")
 
 
