@@ -239,7 +239,7 @@ def read_cells(session, lens, residuals, tokens, layers, positions):
 def cells(session, lens, prompt, tokens, layers, places, fine=False):
     """Run the prompt once and read it.
 
-    fine: also read EVERY layer at two tokens, the one holding "ft" and the last one (the picture).
+    fine: also read every layer but the last at two tokens, the one holding "ft" and the last one (the picture).
     """
     run = session.run(prompt)
     n = len(run.prompt_tokens)
@@ -247,7 +247,9 @@ def cells(session, lens, prompt, tokens, layers, places, fine=False):
     if fine:
         marked = token_of_letters(session, run.prompt_tokens, PICTURE_LETTERS)
         places = sorted({n - 1} | ({marked} if marked is not None else set()))
-        out["picture"] = {**read_cells(session, lens, run.residuals, tokens, lens.layers, places),
+        # not the last layer: llama.cpp keeps only its final token
+        layers_here = [l for l in lens.layers if len(run.residuals[l]) == n]
+        out["picture"] = {**read_cells(session, lens, run.residuals, tokens, layers_here, places),
                           "letters": PICTURE_LETTERS, "letters at token": marked}
     return out
 
