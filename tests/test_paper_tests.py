@@ -27,6 +27,7 @@ import list_capacity  # noqa: E402
 import list_second_run  # noqa: E402
 import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
+import one_layer_swap  # noqa: E402
 import play  # noqa: E402
 import protein_lens  # noqa: E402
 import prefix_test  # noqa: E402
@@ -1497,6 +1498,113 @@ def check_english_words():
     print("ok    English words: partners, third language, choice before swaps, two pairs at once, the rule")
 
 
+class CarryingModel(ForeignModel):
+    """Every layer adds to the state, so a change is carried along. restore: the share of a change of the
+    English words that each later layer takes back. uses: the answer follows the words at the last layer."""
+
+    def __init__(self, lens, restore=0.0, fade=0.0, uses=True):
+        super().__init__(lens, set())
+        self.restore, self.fade, self.uses = restore, fade, uses
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True):
+        assert not (edits and edit_new_tokens), "edits must stay on the prompt"
+        self.runs += 1
+        tokens, item = self.tokenize(prompt), next(i for i in self.items if i["prompt"] == prompt)
+        J, U = self.lens.J(20), self.lens.unembed.astype(np.float32)
+        src, dst = (U[self.tokenize(" " + item[k])[0]] for k in ("english", "new english"))
+        noise = 0.01 * np.random.default_rng(len(tokens)).normal(size=(len(tokens), WIDTH * STREAMS)).astype(np.float32)
+        normal = noise + (np.linalg.pinv(J) @ (10 * src)).astype(np.float32)
+        back = np.linalg.pinv(np.stack([src, dst]) @ J) @ np.stack([src, dst]) @ J      # the words' part of a change
+        change, seen = np.zeros_like(normal), {}
+        for layer in range(40):
+            seen[layer] = normal + change
+            if layer in (edits or {}):
+                change = np.asarray(edits[layer](seen[layer], list(range(len(tokens))))) - normal
+                assert np.abs(change[0]).max() == 0, "the first token must never be edited"
+            change = (1 - self.fade) * (change - self.restore * change @ back.T)
+        scores = np.zeros(VOCAB, np.float32)
+        scores[self.tokenize(item["answer"])[0]] = 20
+        scores[self.tokenize(item["new answer"])[0]] = 15 + self.uses * (dst - src) @ (J @ change[-1])
+        return Namespace(prompt_tokens=tokens, residuals=seen, first_logits=scores, text=item["answer"])
+
+
+class SameLens(FakeLens):
+    """One matrix for all layers, and word rows of length 1, so that the numbers are known beforehand."""
+
+    def __init__(self):
+        self.unembed = (FakeLens.unembed / np.linalg.norm(FakeLens.unembed.astype(float), axis=1, keepdims=True)).astype(np.float32)
+
+    def J(self, layer):
+        return self.matrices[0]
+
+
+def check_one_layer_swap():
+    """Models in which the word stays, comes back, or in which any push fades: the rule must tell them apart."""
+    lens, old_root = SameLens(), report_tests.ROOT
+    models = {"stays": CarryingModel(lens), "stays, not used": CarryingModel(lens, uses=False),
+              "comes back": CarryingModel(lens, restore=0.4), "all fades": CarryingModel(lens, fade=0.15),
+              "gate": CarryingModel(lens, fade=0.4)}
+    results, printed = {}, io.StringIO()
+    with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(printed):
+        report_tests.ROOT = Path(folder)
+        try:
+            for name, model in models.items():
+                items = [i for i in model.items if i["same kind"]]
+                seen, chosen = set(), []
+                for i in items:                          # every prompt once, enough word pairs
+                    if i["prompt"] not in seen and len(chosen) < 21:
+                        seen.add(i["prompt"])
+                        chosen.append(i)
+                clean = prefix_test.measured(model, model.run(chosen[0]["prompt"]), [0], [1])
+                saved = [{"id": "(choice)", "names": [i["name"] for i in chosen]}]
+                saved += [{"id": f"normal {i['name']}", **i, "clean": clean} for i in chosen]
+                args = Namespace(n_ctx=128, smoke=False)
+                trials = report_tests.Trials(name)
+                one_layer_swap.run_all(model, lens, args, trials, saved)
+                before = model.runs
+                one_layer_swap.run_all(model, lens, args, report_tests.Trials(name), saved)
+                assert model.runs == before, "a finished test must not run anything again"
+                results[name] = [r for r in report_tests.Trials(name).rows if "runs" in r]
+                one_layer_swap.summary(trials.rows, len(chosen))
+        finally:
+            report_tests.ROOT = old_root
+        rows = results["stays"]
+        one_layer_swap.summary(rows[:-1], len(rows))
+    assert "nothing is shown before" in printed.getvalue().splitlines()[-1]
+
+    # --- What is saved ---
+    for row in rows:
+        assert len(row["runs"]) == 12
+        for name, run in row["runs"].items():
+            layer = int(name.split()[0])
+            assert run["difference at L"] == run["change at the first word"] == 0
+            assert run["layers"] == list(range(layer, 36)) and sorted(map(int, run["ranks"])) == list(range(layer + 1, 36))
+        swap, twin = (row["runs"][f"28 {v}"] for v in ("swap", "twin"))
+        assert swap["d"]["last"][0][0] < 0 < swap["d"]["last"][0][1]
+        assert np.isclose(swap["d.d"]["all"][0], twin["d.d"]["all"][0], rtol=1e-3)
+
+    # --- The measures: 1 if carried along, (1 - 0.4) per layer if taken back, the twin hardly touched ---
+    once = lambda rows: np.ones((1, len(rows)))
+    kept = lambda name, word, later=32: one_layer_swap.kept(results[name], 28, "swap", later, word, once(results[name]))[0]
+    assert np.isclose(kept("stays", "old"), 1, atol=1e-3) and np.isclose(kept("stays", "gap"), 1, atol=1e-3)
+    assert kept("comes back", "old", 29) < 0.75 and kept("comes back", "old") < 0.3
+    assert np.isclose(kept("all fades", "old"), 0.85 ** 4, atol=1e-3)
+
+    # --- The rule ---
+    rule = {name: one_layer_swap.verdict(rows, 28) for name, rows in results.items()}
+    assert rule["stays"][0] == rule["stays, not used"][0] == "STAYS OUT"
+    assert rule["stays"][1][-1].startswith("USED") and rule["stays, not used"][1][-1].startswith("not shown")
+    assert rule["comes back"][0] == "COMES BACK" and "alike" in " ".join(rule["comes back"][1])
+    assert rule["all fades"][0].startswith("PARTLY BACK") and rule["gate"][0].startswith("NO VERDICT")
+    assert one_layer_swap.verdict(rows[:9], 28)[0].startswith("CANNOT BE JUDGED")
+    one_pair = [{**r, "english": "a", "new english": "b"} for r in rows]
+    assert one_layer_swap.verdict(one_pair, 28)[0].startswith("CANNOT BE JUDGED")
+    assert one_layer_swap.pair_of({"english": "up", "new english": "down"}) == one_layer_swap.pair_of({"english": "down", "new english": "up"})
+    hidden = {**rows[0], "normal ranks": {"28": [60, 70, 1]}}
+    assert one_layer_swap.present(rows[0], 28) and not one_layer_swap.present(hidden, 28)
+    print("ok    one layer swap: what is saved, the measures, stays or comes back or fades, the gate, the rule")
+
+
 def check_trim_control():
     """With a wider made-up lens: in the small one the answers' directions fill the whole space."""
     global WIDTH
@@ -2242,6 +2350,7 @@ def main():
     check_where_it_acts()
     check_two_tasks()
     check_english_words()
+    check_one_layer_swap()
     check_trim_control()
     check_two_step_normal()
     check_two_step_swaps()
