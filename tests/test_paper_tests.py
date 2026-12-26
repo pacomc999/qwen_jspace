@@ -18,7 +18,10 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 import language_swap  # noqa: E402
 import active_words  # noqa: E402
+import arithmetic_order  # noqa: E402
 import asked_or_not  # noqa: E402
+import asking_loads  # noqa: E402
+import concept_parts  # noqa: E402
 import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
@@ -27,11 +30,13 @@ import list_capacity  # noqa: E402
 import list_second_run  # noqa: E402
 import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
+import middle_before_answer  # noqa: E402
 import one_layer_swap  # noqa: E402
 import play  # noqa: E402
 import protein_lens  # noqa: E402
 import prefix_test  # noqa: E402
 import remove_jspace  # noqa: E402
+import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
@@ -1605,6 +1610,302 @@ def check_one_layer_swap():
     print("ok    one layer swap: what is saved, the measures, stays or comes back or fades, the gate, the rule")
 
 
+class ConceptLens:
+    """64 numbers per stream, so that 16 words cannot rebuild everything the lens sees."""
+    layers, gamma = list(range(40)), None
+
+    def __init__(self):
+        pick = np.random.default_rng(8)
+        U = pick.normal(size=(1500, 64))
+        self.unembed = (U / np.linalg.norm(U, axis=1, keepdims=True)).astype(np.float32)
+        self.matrices = pick.normal(size=(40, 64, 256)).astype(np.float32) / 16
+
+    def J(self, layer):
+        return self.matrices[layer]
+
+    def concept(self, layer, token):
+        v = self.J(layer).T @ self.unembed[token]
+        return v / np.linalg.norm(v)
+
+
+class ConceptModel:
+    """Holds a word at every layer: a part the lens can see and a part it cannot. follows: which one it uses."""
+    n_streams = STREAMS
+
+    def __init__(self, lens, follows):
+        self.lens, self.follows, self.runs, self.ids = lens, follows, 0, {}
+        self.names = {}
+        pick = np.random.default_rng(9)
+        self.hidden = {}
+        for layer in range(15, 37):
+            Q, _ = np.linalg.qr(lens.J(layer).T)
+            B = pick.normal(size=(1500, 256)).astype(np.float32)
+            B -= B @ Q @ Q.T
+            self.hidden[layer] = B / np.linalg.norm(B, axis=1, keepdims=True)
+
+    def tokenize(self, text):
+        ids = []
+        for part in re.findall(r" ?[A-Za-z]+|[^A-Za-z]", text):
+            number = self.ids.setdefault(part, len(self.ids))
+            self.names[number] = part
+            ids.append(number)
+        return ids
+
+    def piece(self, token):
+        return self.names.get(token, "?")
+
+    def holds(self, layer, token):
+        return 5 * self.lens.concept(layer, token) + 5 * self.hidden[layer][token]
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens, lists = self.tokenize(prompt), concept_parts.groups()
+        about = re.search(r"Tell me about (\w+)\.|Think of a (\w+)\.", prompt)
+        word = about[1] or lists[about[2]][0]
+        token = self.tokenize(" " + word)[0]
+        noise = np.random.default_rng(len(tokens)).normal(size=(len(tokens), 256)).astype(np.float32) * 0.02
+        states, change = {}, {}
+        for layer in range(40):
+            states[layer] = noise + (self.holds(layer, token) if 15 <= layer < 37 else 0)
+            states[layer] = states[layer].astype(np.float32)
+            if layer in (edits or {}):
+                change[layer] = np.asarray(edits[layer](states[layer], np.arange(len(tokens)))) - states[layer]
+                assert np.abs(change[layer][0]).max() == 0, "the first token must never be edited"
+        scores = np.zeros(1500, np.float32)
+        scores[token] = 30
+        if about[2]:
+            for i, w in enumerate(x for x in lists[about[2]] if x != word):
+                scores[self.tokenize(" " + w)[0]] = 8 if i < 2 else 5 - i / 10
+            scores[1400:1412] = 9                      # other words fill the top 10
+        for layer, c in change.items():
+            directions = self.lens.unembed @ self.lens.J(layer) if self.follows == "lens" else self.hidden[layer]
+            scores += 0.2 * directions @ c[-1]      # mild, so that a small leftover does not count
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=scores.astype(np.float32), text=" " + word)
+
+
+def check_concept_parts():
+    """The cut must be exact, and the rule must see which part a made-up model really uses."""
+    lens, old_root, results = ConceptLens(), report_tests.ROOT, {}
+    for follows in ("lens", "blind"):
+        model, printed = ConceptModel(lens, follows), io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(printed):
+            report_tests.ROOT = Path(folder)
+            try:
+                saved, trials = report_tests.Trials("states"), report_tests.Trials("push")
+                smoke, clamps = report_tests.Trials("smoke"), report_tests.Trials("clamp")
+                concept_parts.collect(model, saved)
+                concept_parts.split(lens, saved)
+                concept_parts.push(model, lens, smoke, saved.rows, True)
+                assert concept_parts.smoke_report(smoke.rows, saved.rows), printed.getvalue()
+                replayed = follows == "blind"          # one model with each version of the J vector
+                concept_parts.push(model, lens, trials, saved.rows, False, replayed)
+                assert ("original swap" in trials.rows[0]["runs"]) == replayed
+                concept_parts.clamp(model, lens, trials, saved.rows, clamps)
+                before = model.runs
+                concept_parts.collect(model, saved)
+                concept_parts.push(model, lens, trials, saved.rows, False)
+                concept_parts.clamp(model, lens, trials, saved.rows, clamps)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                concept_parts.summary(trials.rows[:-1], saved.rows, clamps.rows)
+                assert "nothing is shown" in printed.getvalue() and "RISE" not in printed.getvalue()
+                concept_parts.summary(trials.rows, saved.rows, clamps.rows)
+            finally:
+                report_tests.ROOT = old_root
+        chosen = next(r for r in saved.rows if r["id"] == "(choice)")
+        assert len(chosen["items"]) == 24 and len(set(chosen["concepts"])) == 60
+        assert all(c != "river" and t not in concept_parts.groups()[c][:4] for c, t in chosen["items"])
+        results[follows] = printed.getvalue(), trials.rows
+
+    text, rows = results["lens"]
+    J_part, rest = (concept_parts.rises(rows, v).mean() for v in ("J part", "visible rest"))
+    assert "RULE: REPLICATES" in text and J_part > 5 * abs(rest), text
+    assert "clamp, visible rest" in text and ". It works through the J-space" in text, text
+    # a model that uses only what the lens cannot see: the J vector does nothing, the full rest does
+    text, rows = results["blind"]
+    J_part, rest = (concept_parts.rises(rows, v).mean() for v in ("J part", "full rest"))
+    assert "RULE: CANNOT BE JUDGED" in text and rest > 5 * abs(J_part), text
+    assert "clamp, full rest" in text and "Not shown to work through the J-space" in text, text
+    print("ok    concept parts: the cut, equal lengths, the clamp, saving, the rule")
+
+
+def check_asking_loads():
+    """Made-up counts: the rule must tell a clean result from a family of answers and from any question."""
+    q1, items = asking_loads.load()
+    others = [asking_loads.other_question(items, i) for i in range(len(items))]
+    assert len(items) == 7 and all(o != i["q2"] for o, i in zip(others, items))
+
+    def rows(plain, own, other, foils, right=7):
+        shape = lambda n: [[1]] * n + [[999]] * (20 - n)           # hits at the first n passage words
+        return [{"id": str(i), "runs": {
+            "next word": {"expected": shape(plain), "foils": shape(0)}, "other": {"expected": shape(other), "foils": shape(0)},
+            "own": {"expected": shape(own + i % 2), "foils": shape(foils)}}} for i in range(right)]
+    judge = lambda *n, **k: asking_loads.judge(rows(*n, **k))[0]
+    assert judge(1, 9, 2, 3) == "REPLICATES" and judge(9, 9, 2, 3) == "FAILED"
+    assert judge(1, 9, 2, 12) == "PARTLY: the question loads a family of possible answers"
+    assert judge(1, 9, 12, 3) == "PARTLY: any question about the passage loads it"
+    assert judge(1, 9, 2, 3, right=4).startswith("CANNOT")
+    assert asking_loads.exact_flip_p([1] * 7) == 2 / 128
+    assert asking_loads.count(rows(1, 9, 2, 3)[0], "own", skip_last=15) == (5, 5.0)
+
+    # --- Positions and ranks on a small lens ---
+    lens, model = ConceptLens(), ConceptModel(ConceptLens(), "lens")
+    prompt, positions = asking_loads.question_prompt(model, "What is it?", "The sea was calm")
+    tokens = model.tokenize(prompt)
+    assert "".join(model.piece(tokens[p]) for p in positions) == "The sea was calm"
+    word = model.tokenize(" sea")[0]
+    states = {l: np.zeros((len(tokens), 256), np.float32) for l in range(40)}
+    states[20][positions[1]] = lens.concept(20, word)
+    ranks = asking_loads.best_ranks(lens, states, positions, [word])
+    assert ranks[1, 0] == 1 and ranks.shape == (4, 1)
+    print("ok    asking loads: other questions, positions, ranks, the rule")
+
+
+class ChoiceModel(ConceptModel):
+    """Holds "repeat" or "switch" at layer 20 and presses the button that follows from it. uses: does it act on it?"""
+
+    def __init__(self, lens, uses=True):
+        super().__init__(lens, "lens")
+        self.uses, self.back = uses, {l: np.linalg.pinv(lens.J(l)) for l in range(40)}
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens, last = self.tokenize(prompt), re.search(r"so far: (.*?)\. The", prompt)[1][-1]
+        words = {w: self.lens.unembed[self.tokenize(w)[0]] for w in repeat_switch.STAY + repeat_switch.MOVE}
+        stay, move = (sum(words[w] for w in group) for group in (repeat_switch.STAY, repeat_switch.MOVE))
+        holds = stay if "happy" in prompt else move
+        states = {l: np.tile(self.back[l] @ (4 * holds), (len(tokens), 1)).astype(np.float32) for l in range(40)}
+        clean = {l: h.copy() for l, h in states.items()}
+        for layer, edit in (edits or {}).items():
+            states[layer] = np.asarray(edit(states[layer], np.arange(len(tokens))))
+            assert np.allclose(states[layer][0], clean[layer][0]), "the first token must never be edited"
+        used = (states if self.uses else clean)[20][-1]
+        press_other = float((move - stay) @ self.lens.J(20) @ used)
+        press_other += -8 if "happy" in prompt else 8      # losing the word alone must not turn the choice
+        scores = np.full(1500, -20, np.float32)
+        letters = {x: self.tokenize(x)[0] for x in "AB"}
+        scores[letters["B" if last == "A" else "A"]], scores[letters[last]] = press_other / 2, -press_other / 2
+        return Namespace(prompt_tokens=tokens, residuals=clean, first_logits=scores, text="A")
+
+
+def check_repeat_switch():
+    assert all(min(h.count("A"), h.count("B")) >= 2 for h in repeat_switch.HISTORIES)
+    assert sum(h[-1] == "A" for h in repeat_switch.HISTORIES) == 4 and repeat_switch.SMOKE_HISTORY not in repeat_switch.HISTORIES
+    lens, old_root, texts = ConceptLens(), report_tests.ROOT, {}
+    for uses in (True, False):
+        model, printed = ChoiceModel(lens, uses), io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(printed):
+            report_tests.ROOT = Path(folder)
+            try:
+                quick, trials = report_tests.Trials("smoke"), report_tests.Trials("full")
+                repeat_switch.run_all(model, lens, Namespace(wording=1, smoke=True), quick)
+                assert repeat_switch.smoke_report(quick.rows), printed.getvalue()
+                repeat_switch.run_all(model, lens, Namespace(wording=1, smoke=False), trials)
+                before = model.runs
+                repeat_switch.run_all(model, lens, Namespace(wording=1, smoke=False), trials)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                repeat_switch.summary(trials.rows[:-1])
+                assert "RULE" not in printed.getvalue() and "flips" not in printed.getvalue()
+                repeat_switch.summary(trials.rows)
+                texts[uses] = printed.getvalue()
+                wrong = [{**r, "M": -r["M"]} if r["id"].startswith("normal") else r for r in trials.rows]
+                printed.truncate(0), printed.seek(0)
+                repeat_switch.summary(wrong)
+                assert "GATE NOT PASSED" in printed.getvalue() and "RULE" not in printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: REPLICATES" in texts[True], texts[True]
+    assert "RULE: FAILED" in texts[False], texts[False]
+    print("ok    repeat or switch: histories, the gate, exact trade, saving, the rule")
+
+
+def check_arithmetic_order():
+    """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
+    problems = arithmetic_order.draw()
+    assert problems == arithmetic_order.draw() and [p["form"] for p in problems].count("plain") == 32
+    for p in problems:
+        numbers = [int(x) for x in re.findall(r"\d", p["prompt"])]
+        assert eval(p["prompt"].rstrip(" =")) == p["values"][2] and sorted(numbers) == sorted(p["operands"])
+        assert len({*p["values"], *p["operands"]}) == 7
+        inner = re.search(r"\((\d . \d)\)", p["prompt"])[1]
+        assert eval(inner) == p["values"][0]
+    assert not {p["id"] for p in arithmetic_order.smoke_problems()} & {p["id"] for p in problems}
+
+    def rows(start, n=64):
+        """start(problem) = the layers at which its three values appear (rank 1000 before, 2 after)"""
+        noise, out = np.random.default_rng(3), []
+        for p in problems[:n]:
+            ranks = noise.integers(700, 1300, (9, 40))
+            for value, layer in zip(p["values"], start(p)):
+                ranks[value - 1, layer:] = 2
+            out.append({**p, "ranks": ranks.tolist(), "right": True})
+        return out
+
+    def result(start, n=64):
+        made = rows(start, n)
+        E = arithmetic_order.evidence(made)
+        return arithmetic_order.verdict(made, E, arithmetic_order.arrival(E))
+    made = rows(lambda p: (20, 24, 30))
+    assert (arithmetic_order.arrival(arithmetic_order.evidence(made)) == [20, 24, 30]).all()
+    assert result(lambda p: (20, 24, 30)).startswith("PARTLY") and result(lambda p: (24, 20, 30)) == "FAILED: no order shown"
+    assert "follows the text" in result(lambda p: (20, 24, 30) if p["form"] == "plain" else (24, 20, 30))
+    assert result(lambda p: (40, 24, 30)) == "FAILED: not present: step 1"
+    assert result(lambda p: (20, 24, 30), 32).startswith("CANNOT")
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        arithmetic_order.summary(made[:-1], 64)
+        assert "mean E" not in printed.getvalue()
+        arithmetic_order.summary(made, 64)
+        # the lens part on a small model
+        lens, model = ConceptLens(), ConceptModel(ConceptLens(), "lens")
+        forms = arithmetic_order.digit_forms(model)
+        states = {l: np.tile(lens.concept(l, forms[7][0]), (3, 1)) for l in range(40)}
+        model.run = lambda prompt, n: Namespace(residuals=states, first_logits=np.eye(1500)[forms[9][0]], text="9", prompt_tokens=[1, 2, 3])
+        read = arithmetic_order.read_problem(model, lens, {**problems[0], "values": (3, 7, 9)}, forms)
+    assert set(read["ranks"][6]) == {1} and read["right"] and "RULE: PARTLY" in printed.getvalue()
+    print("ok    arithmetic order: the problems, usual ranks, arrival, both forms, the rule")
+
+
+def check_middle_before_answer():
+    """Start to end on a model without layers of its own, then the rule on made-up gains."""
+    lens, old_root = SameLens(), report_tests.ROOT
+    module, model = middle_before_answer, CarryingModel(lens)
+    item = next(i for i in model.items if i["same kind"])
+    clean = prefix_test.measured(model, model.run(item["prompt"]), *(answer_starts(model, item[k]) for k in ("new answer", "answer")))
+    row = module.ask(model, lens, {**item, "clean": clean})
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+        assert module.smoke_report(row), printed.getvalue()
+    assert len(row["runs"]) == 20 and module.gains([row], "middle").min() > 0
+
+    def rows(middle, answer, trimmed, n=21, twin=0.0):
+        """gains per window for each edit; three questions per word pair"""
+        out, noise = [], np.random.default_rng(5)
+        for q in range(n):
+            runs = {}
+            for version, g in zip(module.EDITS, (middle, answer, trimmed)):
+                for (a, b), x in zip(module.WINDOWS, g):
+                    runs[f"{a}-{b} {version}"] = {"log p new": x + noise.normal() / 5, "log p old": 0.0, "new on top": False, "share of h": 0.1}
+            for version in ("middle", "answer"):
+                runs[f"31-34 {version} twin"] = {"log p new": twin, "log p old": 0.0}
+            out.append({"id": str(q), "english": f"word {q // 2}", "new english": "other", "clean": {"log p new": 0.0, "log p old": 0.0}, "runs": runs})
+        return out
+    early, late = (0, 1, 4, 6, 4, 0), (0, 0, 0, 1, 6, 6)
+    assert module.verdict(rows(early, late, early)) == "REPLICATES"
+    assert module.verdict(rows(late, late, late)) == "FAILED" and module.verdict(rows(late, early, late)) == "FAILED"
+    assert "without the answer part" in module.verdict(rows(early, late, late))
+    assert "may be a push on the answer" in module.verdict(rows(early, late, (0,) * 6))
+    assert module.verdict(rows(early, late, early, n=11)).startswith("CANNOT")
+    assert module.verdict(rows(early, late, early, twin=8.0)).startswith("CANNOT")
+    assert np.allclose(module.depth(np.array([[0, 0, 0, 2, 2, -5]])), 30.5)
+    with contextlib.redirect_stdout(io.StringIO()) as printed:
+        module.summary(rows(early, late, early)[:-1], 21)
+        assert "mean G" not in printed.getvalue()
+        module.summary(rows(early, late, early), 21)
+    assert "RULE: REPLICATES" in printed.getvalue(), printed.getvalue()
+    print("ok    middle before answer: runs, exact trade, depth, the rule")
+
+
 def check_trim_control():
     """With a wider made-up lens: in the small one the answers' directions fill the whole space."""
     global WIDTH
@@ -2351,6 +2652,11 @@ def main():
     check_two_tasks()
     check_english_words()
     check_one_layer_swap()
+    check_concept_parts()
+    check_asking_loads()
+    check_repeat_switch()
+    check_arithmetic_order()
+    check_middle_before_answer()
     check_trim_control()
     check_two_step_normal()
     check_two_step_swaps()
