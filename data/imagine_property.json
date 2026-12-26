@@ -1,0 +1,311 @@
+{
+ "about": "Finding 8: a stimulus without a property, and its twin that really has it.",
+ "categories": [
+  {
+   "name": "code",
+   "thing": "code",
+   "property": "is written in Python",
+   "mention": "Python",
+   "words": [
+    "Python",
+    "python"
+   ],
+   "stimuli": [
+    {
+     "neutral": "function add(a, b) {\n  return a + b;\n}\nconsole.log(add(2, 3));",
+     "real": "def add(a, b):\n    return a + b\n\nprint(add(2, 3))"
+    },
+    {
+     "neutral": "const names = [];\nnames.push('Ana');\nconsole.log(names.length);\nconsole.log(names[0]);",
+     "real": "names = []\nnames.append('Ana')\nprint(len(names))\nprint(names[0])"
+    },
+    {
+     "neutral": "for (let i = 0; i < 5; i++) {\n  console.log(i);\n}",
+     "real": "for i in range(5):\n    print(i)"
+    },
+    {
+     "neutral": "if (age >= 18) {\n  console.log('adult');\n} else {\n  console.log('child');\n}",
+     "real": "if age >= 18:\n    print('adult')\nelse:\n    print('child')"
+    },
+    {
+     "neutral": "let total = 0;\nprices.forEach(p => { total += p; });\nconsole.log(total);",
+     "real": "total = 0\nfor p in prices:\n    total += p\nprint(total)"
+    },
+    {
+     "neutral": "while (count > 0) {\n  count--;\n}\nconsole.log('done');\nstartEngine();",
+     "real": "while count > 0:\n    count -= 1\nprint('done')\nstart_engine()"
+    },
+    {
+     "neutral": "const squares = numbers.map(n => n * n);\nconsole.log(squares);\nconsole.log(squares.length);",
+     "real": "squares = [n * n for n in numbers]\nprint(squares)\nprint(len(squares))"
+    },
+    {
+     "neutral": "const user = { name: 'Leo', age: 30 };\nconsole.log(user.name);",
+     "real": "user = {'name': 'Leo', 'age': 30}\nprint(user['name'])"
+    },
+    {
+     "neutral": "function isEven(n) {\n  return n % 2 === 0;\n}\nconsole.log(isEven(4));",
+     "real": "def is_even(n):\n    return n % 2 == 0\n\nprint(is_even(4))"
+    },
+    {
+     "neutral": "try {\n  openDoor();\n} catch (error) {\n  console.log(error);\n}",
+     "real": "try:\n    open_door()\nexcept Exception as error:\n    print(error)"
+    },
+    {
+     "neutral": "const longWords = words.filter(w => w.length > 6);\nconsole.log(longWords);\nsave(longWords);",
+     "real": "long_words = [w for w in words if len(w) > 6]\nprint(long_words)\nsave(long_words)"
+    },
+    {
+     "neutral": "class Dog {\n  bark() {\n    console.log('woof');\n  }\n}",
+     "real": "class Dog:\n    def bark(self):\n        print('woof')"
+    },
+    {
+     "neutral": "const text = 'hello';\nconsole.log(text.toUpperCase());\nconsole.log(text.length);\nsave(text);",
+     "real": "text = 'hello'\nprint(text.upper())\nprint(len(text))\nsave(text)"
+    },
+    {
+     "neutral": "if (user === null || !user.active) {\n  return false;\n}\nreturn user.age > 17;",
+     "real": "if user is None or not user.active:\n    return False\nreturn user.age > 17"
+    },
+    {
+     "neutral": "const parts = line.split(',');\nconst first = parts[0].trim();\nconsole.log(first);",
+     "real": "parts = line.split(',')\nfirst = parts[0].strip()\nprint(first)"
+    },
+    {
+     "neutral": "function greet(name) {\n  console.log(`Hello ${name}`);\n}\ngreet('Mia');",
+     "real": "def greet(name):\n    print(f'Hello {name}')\n\ngreet('Mia')"
+    }
+   ]
+  },
+  {
+   "name": "tense",
+   "thing": "sentence",
+   "property": "is written in the past tense",
+   "mention": "past tense",
+   "words": [
+    "past",
+    "previously",
+    "formerly"
+   ],
+   "stimuli": [
+    {
+     "neutral": "The baker opens the shop and puts the bread in the window.",
+     "real": "The baker opened the shop and put the bread in the window."
+    },
+    {
+     "neutral": "She walks to the station and buys a ticket for the first train.",
+     "real": "She walked to the station and bought a ticket for the first train."
+    },
+    {
+     "neutral": "The children play in the garden while their father cooks.",
+     "real": "The children played in the garden while their father cooked."
+    },
+    {
+     "neutral": "He writes a long letter and hides it under the pillow.",
+     "real": "He wrote a long letter and hid it under the pillow."
+    },
+    {
+     "neutral": "The river rises quickly and the farmers move their cattle.",
+     "real": "The river rose quickly and the farmers moved their cattle."
+    },
+    {
+     "neutral": "My neighbour sings in the shower and wakes the whole house.",
+     "real": "My neighbour sang in the shower and woke the whole house."
+    },
+    {
+     "neutral": "The doctor looks at the picture and shakes her head.",
+     "real": "The doctor looked at the picture and shook her head."
+    },
+    {
+     "neutral": "They eat soup in the kitchen and talk about the wedding.",
+     "real": "They ate soup in the kitchen and talked about the wedding."
+    },
+    {
+     "neutral": "The cat jumps onto the table and steals a piece of fish.",
+     "real": "The cat jumped onto the table and stole a piece of fish."
+    },
+    {
+     "neutral": "The bus stops at the corner and nobody gets out.",
+     "real": "The bus stopped at the corner and nobody got out."
+    },
+    {
+     "neutral": "The old man sits on the bench and feeds the pigeons.",
+     "real": "The old man sat on the bench and fed the pigeons."
+    },
+    {
+     "neutral": "Our teacher draws a map and explains the long journey.",
+     "real": "Our teacher drew a map and explained the long journey."
+    },
+    {
+     "neutral": "The wind blows from the north and bends the tall trees.",
+     "real": "The wind blew from the north and bent the tall trees."
+    },
+    {
+     "neutral": "She finds a coin on the floor and gives it to her brother.",
+     "real": "She found a coin on the floor and gave it to her brother."
+    },
+    {
+     "neutral": "The band begins with a slow song and the crowd falls silent.",
+     "real": "The band began with a slow song and the crowd fell silent."
+    },
+    {
+     "neutral": "He runs down the stairs and forgets his keys.",
+     "real": "He ran down the stairs and forgot his keys."
+    }
+   ]
+  },
+  {
+   "name": "capitals",
+   "thing": "sentence",
+   "property": "is written in capital letters",
+   "mention": "capital letters",
+   "words": [
+    "capital",
+    "uppercase",
+    "CAP"
+   ],
+   "stimuli": [
+    {
+     "neutral": "the train leaves from the last platform in ten minutes",
+     "real": "THE TRAIN LEAVES FROM THE LAST PLATFORM IN TEN MINUTES"
+    },
+    {
+     "neutral": "please close the window before you go to bed",
+     "real": "PLEASE CLOSE THE WINDOW BEFORE YOU GO TO BED"
+    },
+    {
+     "neutral": "there is fresh bread on the kitchen table",
+     "real": "THERE IS FRESH BREAD ON THE KITCHEN TABLE"
+    },
+    {
+     "neutral": "my sister lives in a small house near the lake",
+     "real": "MY SISTER LIVES IN A SMALL HOUSE NEAR THE LAKE"
+    },
+    {
+     "neutral": "we need more paper for the printer",
+     "real": "WE NEED MORE PAPER FOR THE PRINTER"
+    },
+    {
+     "neutral": "the museum is closed on the first day of the week",
+     "real": "THE MUSEUM IS CLOSED ON THE FIRST DAY OF THE WEEK"
+    },
+    {
+     "neutral": "he forgot his umbrella in the restaurant",
+     "real": "HE FORGOT HIS UMBRELLA IN THE RESTAURANT"
+    },
+    {
+     "neutral": "the soup needs a little more salt",
+     "real": "THE SOUP NEEDS A LITTLE MORE SALT"
+    },
+    {
+     "neutral": "a grey cat is sleeping on the warm roof",
+     "real": "A GREY CAT IS SLEEPING ON THE WARM ROOF"
+    },
+    {
+     "neutral": "they are building a new bridge over the river",
+     "real": "THEY ARE BUILDING A NEW BRIDGE OVER THE RIVER"
+    },
+    {
+     "neutral": "the keys are in the drawer under the lamp",
+     "real": "THE KEYS ARE IN THE DRAWER UNDER THE LAMP"
+    },
+    {
+     "neutral": "her brother plays chess every evening",
+     "real": "HER BROTHER PLAYS CHESS EVERY EVENING"
+    },
+    {
+     "neutral": "the road to the village is very narrow",
+     "real": "THE ROAD TO THE VILLAGE IS VERY NARROW"
+    },
+    {
+     "neutral": "nobody answered the phone this morning",
+     "real": "NOBODY ANSWERED THE PHONE THIS MORNING"
+    },
+    {
+     "neutral": "the garden looks beautiful after the rain",
+     "real": "THE GARDEN LOOKS BEAUTIFUL AFTER THE RAIN"
+    },
+    {
+     "neutral": "our flight arrives late in the evening",
+     "real": "OUR FLIGHT ARRIVES LATE IN THE EVENING"
+    }
+   ]
+  },
+  {
+   "name": "word class",
+   "thing": "word",
+   "property": "is a verb",
+   "mention": "verb",
+   "words": [
+    "verb",
+    "verbs"
+   ],
+   "stimuli": [
+    {
+     "neutral": "chair",
+     "real": "arrive"
+    },
+    {
+     "neutral": "bottle",
+     "real": "forget"
+    },
+    {
+     "neutral": "garden",
+     "real": "explain"
+    },
+    {
+     "neutral": "window",
+     "real": "believe"
+    },
+    {
+     "neutral": "river",
+     "real": "decide"
+    },
+    {
+     "neutral": "shirt",
+     "real": "enjoy"
+    },
+    {
+     "neutral": "kitchen",
+     "real": "become"
+    },
+    {
+     "neutral": "doctor",
+     "real": "remember"
+    },
+    {
+     "neutral": "mountain",
+     "real": "destroy"
+    },
+    {
+     "neutral": "candle",
+     "real": "allow"
+    },
+    {
+     "neutral": "ticket",
+     "real": "invite"
+    },
+    {
+     "neutral": "bridge",
+     "real": "choose"
+    },
+    {
+     "neutral": "carpet",
+     "real": "admit"
+    },
+    {
+     "neutral": "village",
+     "real": "avoid"
+    },
+    {
+     "neutral": "pencil",
+     "real": "prevent"
+    },
+    {
+     "neutral": "island",
+     "real": "receive"
+    }
+   ]
+  }
+ ]
+}

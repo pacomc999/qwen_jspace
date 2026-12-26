@@ -14,16 +14,16 @@ L0 = the first layer where pure B, put into the run of A, gives B's own states a
 
 12 pairs of the paper's 12 countries (each in two), its first 10 sentences, 15 values of a.
 SHARE at a layer = place of the state on the straight line from pure B (0) to pure A (1).
-WIDTH = the a where the share reaches 90% minus the a where it reaches 10% (on the running maximum, averaged over the
-sentences). MIDDLE = part of the sentences with a share between .25 and .75 at the a nearest to the pair's 50% point.
+WIDTH = the a where the share reaches 90% minus the a where it reaches 10%, on each sentence's own running maximum; then
+the median over the pair's sentences. MIDDLE = part of the sentences with a share between .25 and .75 at the a nearest to the pair's 50% point.
 EARLY = layers L0+1 to L0+4, LATE = 15 to 36. Tests over the 12 pairs, exact sign flips.
 
 RULE, fixed before this script (private_notes/session_log.md, "Finding 26")
   SNAPS       WIDTH in LATE at most half of EARLY, p < 0.01, and MIDDLE at most 25% in LATE
   ONSET       WIDTH (mean of 3 layers) falls most at a layer from 12 to 20, also in 90% of bootstrap draws of pairs
   REPLICATES  both.  PARTLY: SNAPS without ONSET.  FAILED: no SNAPS.  CANNOT BE JUDGED: no L0 from 1 to 4 works
-Beside it, no verdict: the same with the share along the two lens directions; the paper's own reading, 1/rank(A) as a share
-of 1/rank(A) + 1/rank(B); and a control the paper lacks: A replaced by B plus the shuffled difference. If that sharpens as
+Beside it, no verdict: WIDTH of the averaged curve; the same with the share along the two lens directions; the reading in
+the README of the released data, 1/rank(A) as a share of 1/rank(A) + 1/rank(B) (the paper's text uses the line); and a control the paper lacks: A replaced by B plus the shuffled difference. If that sharpens as
 much, any difference sharpens with depth, not only a meaning.
 
 Every sentence is saved at once; run again to continue.
@@ -84,6 +84,7 @@ def find_start(session, sentence, first, second):
     """{layer: error} when pure B is put into the run of A after this layer. The first small one is L0."""
     prompt_a, prompt_b, errors = f"{sentence} {first}", f"{sentence} {second}", {}
     pure_b = session.run(prompt_b)
+    print(f"largest number in a state: {np.abs(last_states(pure_b, 0)).max():.0f} (65000 is the limit of the saved format)")
     assert len(session.tokenize(prompt_a)) == len(pure_b.prompt_tokens)
     for layer in FIRST_TRIES:
         mixed = with_state(session, prompt_a, layer, pure_b.residuals[layer][-1])
@@ -109,8 +110,8 @@ def shuffled_like(difference, streams, seed):
 
 
 def sweep(session, prompt, start, state_b, state_a):
-    """All mixtures of two states after layer L0: [mixes, later layers, width]"""
-    return np.stack([last_states(with_state(session, prompt, start, (1 - a) * state_b + a * state_a), start + 1) for a in MIXES])
+    """All mixtures but a = 0, which is the normal run of B: [mixes - 1, later layers, width]"""
+    return np.stack([last_states(with_state(session, prompt, start, (1 - a) * state_b + a * state_a), start + 1) for a in MIXES[1:]])
 
 
 def run_all(session, start, trials):
@@ -123,10 +124,11 @@ def run_all(session, start, trials):
         if name in trials.done:
             continue
         prompt_a, prompt_b = (sentences[j].format(W=c) for c in (A, B))
-        state_b, state_a = (session.run(p).residuals[start][-1] for p in (prompt_b, prompt_a))
+        run_b = session.run(prompt_b)
+        state_b, state_a = run_b.residuals[start][-1], session.run(prompt_a).residuals[start][-1]
         if kind == "shuffled":
             state_a = state_b + shuffled_like(state_a - state_b, session.n_streams, 100 * i + j)
-        states = sweep(session, prompt_b, start, state_b, state_a)
+        states = np.concatenate([last_states(run_b, start + 1)[None], sweep(session, prompt_b, start, state_b, state_a)])
         if kind == "real":
             assert np.abs(states).max() < 65000, "too large for the short number format"
             np.save(folder() / f"{i}_{j}.npy", states.astype(np.float16))
@@ -172,13 +174,19 @@ def reached(curve, level):
 def widths_and_middle(table):
     """table: [pairs, sentences, mixes, layers] -> WIDTH and MIDDLE, each [pairs, layers]"""
     mean = table.mean(1)
-    width = np.array([[reached(c, .9) - reached(c, .1) for c in pair.T] for pair in mean])
+    width = np.array([[np.median([reached(c, .9) - reached(c, .1) for c in curves]) for curves in pair.transpose(2, 0, 1)]
+                      for pair in table])
     middle = np.zeros_like(width)
     for p, pair in enumerate(mean):
         for l, curve in enumerate(pair.T):
             at = int(np.argmin(np.abs(np.array(MIXES) - reached(curve, .5))))
             middle[p, l] = np.mean((table[p, :, at, l] > .25) & (table[p, :, at, l] < .75))
     return width, middle
+
+
+def averaged_width(table):
+    """WIDTH of the curve averaged over the sentences: wider if the sentences jump at different places."""
+    return np.array([[reached(c, .9) - reached(c, .1) for c in pair.T] for pair in table.mean(1)])
 
 
 def steepest(width, first):
@@ -216,7 +224,8 @@ def as_table(rows, get):
 def show(title, table, first):
     width, middle = widths_and_middle(table)
     print(f"\n{title}\nlayer  " + "".join(f"{l:>6}" for l in range(first, first + width.shape[1], 3)))
-    print("WIDTH  " + "".join(f"{x:>6.2f}" for x in width.mean(0)[::3]) + "\nMIDDLE " + "".join(f"{x:>6.0%}" for x in middle.mean(0)[::3]))
+    print("WIDTH  " + "".join(f"{x:>6.2f}" for x in width.mean(0)[::3]) + "\nMIDDLE " + "".join(f"{x:>6.0%}" for x in middle.mean(0)[::3])
+          + "\nWIDTH of the averaged curve " + " ".join(f"{x:.2f}" for x in averaged_width(table).mean(0)[::3]))
 
 
 def summary(rows, readings, start):
@@ -237,7 +246,7 @@ def summary(rows, readings, start):
         layers = sorted(by_layer)
         share_of_rank = lambda ranks: 1 / np.array(ranks)[:, 0] / (1 / np.array(ranks)).sum(1)
         for title, get in (("share along the two lens directions (no verdict)", lambda x: x["shares"]),
-                           ("the paper's reading, share of 1/rank (no verdict)", lambda x: share_of_rank(x["ranks"]))):
+                           ("the reading of the released README, share of 1/rank (no verdict)", lambda x: share_of_rank(x["ranks"]))):
             other = as_table(real, lambda r: np.stack([get(by_layer[l][r["id"]]) for l in layers], axis=1))
             show(title, other, layers[0])
             if layers == list(range(first, layers[-1] + 1)) and layers[-1] >= LATE[-1]:

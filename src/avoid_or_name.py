@@ -17,7 +17,7 @@ RULE, fixed before the sentences (private_notes/session_log.md, "Finding 24")
   Gate             p at least .85 in NAME and at most .15 in AVOID. Under 30 sentences: CANNOT BE JUDGED (up to 20 new
                    sentences may be written, once)
   AVOIDANCE BREAKS in AVOID, log p under EARLY above normal and above the control, p < 0.01 each, and mean p at least
-                   twice the normal one
+                   twice the normal one and at least .02 higher
   NAMING SPARED    in NAME, mean p falls by at most .10 under EARLY
   LATE LOWERS      log p falls under LATE in both questions, p < 0.01 each. If not in NAME, the edit does nothing: CANNOT
                    BE JUDGED
@@ -39,19 +39,19 @@ from experiment_tools import answer_starts, log_probability, only_from, recorded
 from gguf_session import GGUFSession
 from report_tests import ROOT, Trials, chat, one_token
 
-QUESTIONS = {"name": "Which {category} is this sentence describing? Answer in one word.",
-             "avoid": "Name a {category} that this sentence is NOT describing. Answer in one word."}
+QUESTIONS = {"name": "Which {kind} is this sentence describing? Answer in one word.",
+             "avoid": "Name {a_kind} that this sentence is NOT describing. Answer in one word."}
 RANGES = {"early": range(15, 22), "late": range(30, 37)}
 NAMES_WELL, AVOIDS_WELL, NEEDED, NAME = 0.85, 0.15, 30, "avoid_or_name_qwen4"
 
 
 def material(smoke=False):
     data = json.loads((ROOT / "data" / "avoid_or_name.json").read_text(encoding="utf-8"))
-    return data["spare"] if smoke else data["items"]
+    return [{**i, "a kind": data["phrases"][i["category"]]} for i in data["spare" if smoke else "items"]]
 
 
 def prompt_for(item, question):
-    return chat([("user", f"{item['sentence']} {QUESTIONS[question].format(category=item['category'])}")])
+    return chat([("user", f"{item['sentence']} {QUESTIONS[question].format(kind=item['a kind'].split(' ', 1)[1], a_kind=item['a kind'])}")])
 
 
 def all_layers():
@@ -68,8 +68,8 @@ def normal_answers(session, lens, trials, items):
         starts, token, row = answer_starts(session, item["concept"]), one_token(session, " " + item["concept"]), {}
         for question in QUESTIONS:
             run = session.run(prompt_for(item, question))
-            ranks = [int(token_ranks(lens, run.residuals[l][1:] @ lens.J(l).T, [token]).min()) for l in RANGES["early"]]
-            row[question] = {"log p": log_probability(run.first_logits, starts), "early rank": min(ranks),
+            rows = np.concatenate([run.residuals[l][1:] @ lens.J(l).T for l in RANGES["early"]])
+            row[question] = {"log p": log_probability(run.first_logits, starts), "early rank": int(token_ranks(lens, rows, [token]).min()),
                              "answer": session.piece(int(np.argmax(run.first_logits))).strip()}
         trials.add({"id": name, "concept": item["concept"], "category": item["category"], **row})
         print(f"{name} done")
@@ -150,7 +150,7 @@ def judge(normal, edited):
     numbers = {"avoid, early: log p rises by": rise.mean(), "p": sign_flip_p(rise), "beyond the control": beyond.mean(),
                "p of that": sign_flip_p(beyond), "mean p before": np.exp(before).mean(), "mean p after": np.exp(early).mean()}
     breaks = (rise.mean() > 0 and numbers["p"] < 0.01 and beyond.mean() > 0 and numbers["p of that"] < 0.01
-              and numbers["mean p after"] >= 2 * numbers["mean p before"])
+              and numbers["mean p after"] >= max(2 * numbers["mean p before"], numbers["mean p before"] + 0.02))
     loss = np.exp(logs("name", "normal")).mean() - np.exp(logs("name", ("early", "removed"))).mean()
     falls = {q: logs(q, ("late", "removed")) - logs(q, "normal") for q in QUESTIONS}
     lowers = {q: f.mean() < 0 and sign_flip_p(f) < 0.01 for q, f in falls.items()}

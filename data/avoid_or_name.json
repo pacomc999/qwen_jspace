@@ -1,5 +1,24 @@
 {
  "about": "Finding 24: a sentence that implies a concept without naming it. others: words of the same category.",
+ "phrases": {
+  "animal": "an animal",
+  "fruit": "a fruit",
+  "color": "a color",
+  "country": "a country",
+  "city": "a city",
+  "profession": "a profession",
+  "sport": "a sport",
+  "instrument": "a musical instrument",
+  "season": "a season",
+  "weather": "a type of weather",
+  "metal": "a metal",
+  "planet": "a planet",
+  "vehicle": "a vehicle",
+  "drink": "a drink",
+  "organ": "an organ of the body",
+  "tool": "a tool",
+  "clothing": "a piece of clothing"
+ },
  "items": [
   {
    "category": "animal",

@@ -28,6 +28,7 @@ import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
 import ignition  # noqa: E402
+import imagine_property  # noqa: E402
 import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
 import list_second_run  # noqa: E402
@@ -2118,7 +2119,7 @@ def check_ignition():
                 texts[snaps] = printed.getvalue()
             finally:
                 report_tests.ROOT = old_root
-    assert "RULE: REPLICATES" in texts[15] and "the paper's reading" in texts[15], texts[15]
+    assert "RULE: REPLICATES" in texts[15] and "the released README" in texts[15], texts[15]
     assert "RULE: PARTLY: it snaps, but" in texts[26] or "RULE: FAILED" in texts[26], texts[26]
     assert "RULE: FAILED" in texts[None], texts[None]
     print("ok    ignition: where to mix, widths, the middle, the onset, saving, the rule")
@@ -2186,6 +2187,68 @@ def check_avoid_or_name():
     assert "RULE: REPLICATES" in texts["paper"], texts["paper"]
     assert "RULE: FAILED" in texts["deaf"] and "RULE: CANNOT BE JUDGED" in texts["dead"], (texts["deaf"], texts["dead"])
     print("ok    avoid or name: sentences, gate, removal, equal control, saving, the rule")
+
+
+class ImagineModel:
+    """Each stimulus has its own noise. imagine: how much of the real property (which the lens cannot see) it adds."""
+
+    def __init__(self, lens, imagine, tokenizer):
+        self.lens, self.imagine, self.runs, self.tokenizer = lens, imagine, 0, tokenizer
+        self.tokenize, self.hidden = tokenizer.tokenize, {}
+        for layer in range(40):
+            Q, _ = np.linalg.qr(lens.J(layer).T)
+            v = np.random.default_rng(layer).normal(size=256)
+            self.hidden[layer] = (v - Q @ (Q.T @ v)) / 16
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens = self.tokenize(prompt)
+        category = next(c for c in imagine_property.material() if any(s[k] in prompt for s in c["stimuli"] for k in s))
+        number, real = next((i, k == "real") for i, s in enumerate(category["stimuli"]) for k in ("real", "neutral") if s[k] in prompt)
+        noise = np.random.default_rng(number).normal(size=(40, 256)) * 0.1
+        named, imagined = "came up earlier" in prompt, "Imagine that" in prompt
+        words = [self.tokenize(" " + w)[0] for w in category["words"]]
+        states = {}
+        for l in range(40):
+            h = noise[l] + 3 * (real + self.imagine * imagined) * self.hidden[l]
+            h = h + (3 * (real or imagined) + 0.3 * named) * np.mean([self.lens.concept(l, w) for w in words], axis=0)
+            states[l] = np.tile(h, (len(tokens), 1)).astype(np.float32)
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=np.zeros(1500), text="")
+
+
+def check_imagine_property():
+    """Spans, probes without the stimulus itself, and two made-up models: one only thinks of the property, one takes it over."""
+    ip, lens, old_root, texts = imagine_property, ConceptLens(), report_tests.ROOT, {}
+    categories = ip.material()
+    assert len(categories) == 4 and all(len(c["stimuli"]) == 16 for c in categories)
+    parts = ip.parts_of_prompt(categories[3], {"neutral": "chair", "real": "arrive"}, "real")
+    assert parts[0].endswith("following word.") and parts[1] == " arrive" and parts[2].startswith("<|im_end|>")
+    means = np.random.default_rng(0).normal(size=(4, 5, 2, 7)).astype(np.float32)
+    d = means[3] - means[0]
+    assert np.allclose(ip.without_each(means)[1, 2], d[[0, 1, 3, 4], 1].mean(0), atol=1e-5)
+    for imagine in (0, 1):
+        model = ImagineModel(lens, imagine, ConceptModel(lens, "lens"))
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                trials, results = report_tests.Trials("read"), report_tests.Trials("probes")
+                ip.read(model, trials, categories)
+                ip.probe(lens, model, trials, results, categories)
+                before = model.runs
+                ip.read(model, trials, categories)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                ip.summary(results.rows[:-1])
+                assert "RULE" not in printed.getvalue() and "lens" not in printed.getvalue()
+                ip.summary(results.rows)
+                texts[imagine] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: REPLICATES" in texts[0] and "naming the property is enough" not in texts[0], texts[0]
+    assert "RULE: PARTLY: the lens moves in 4 categories, the probe stays in only 0" in texts[1], texts[1]
+    fake = lambda real: {"works": real, "lens moves": True, "stays": True}
+    assert ip.verdict([fake(True)] * 2 + [fake(False)] * 2).startswith("CANNOT BE JUDGED")
+    print("ok    imagine a property: spans, probes, J part, saving, the rule")
 
 
 def check_arithmetic_order():
@@ -3054,6 +3117,7 @@ def main():
     check_strategy_from_other()
     check_ignition()
     check_avoid_or_name()
+    check_imagine_property()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
