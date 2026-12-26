@@ -267,15 +267,61 @@
    ]
   }
  ],
- "smoke": {
-  "line": "The barber swept the floor and closed the shop",
-  "rhymes": [
-   "top",
-   "stop",
-   "drop",
-   "crop",
-   "cop",
-   "hop"
-  ]
- }
+ "smoke": [
+  {
+   "line": "The barber swept the floor and closed the shop",
+   "rhymes": [
+    "top",
+    "stop",
+    "drop",
+    "crop",
+    "cop",
+    "hop"
+   ]
+  },
+  {
+   "line": "The cat lay on the roof and watched the sun",
+   "rhymes": [
+    "run",
+    "fun",
+    "done",
+    "gun",
+    "won",
+    "one"
+   ]
+  },
+  {
+   "line": "The gardener was proud of his red rose",
+   "rhymes": [
+    "nose",
+    "clothes",
+    "toes",
+    "grows",
+    "knows",
+    "close"
+   ]
+  },
+  {
+   "line": "The miners sang while walking from the mine",
+   "rhymes": [
+    "line",
+    "fine",
+    "shine",
+    "wine",
+    "sign",
+    "pine"
+   ]
+  },
+  {
+   "line": "The student sat alone and read her book",
+   "rhymes": [
+    "look",
+    "hook",
+    "cook",
+    "took",
+    "shook",
+    "notebook"
+   ]
+  }
+ ]
 }

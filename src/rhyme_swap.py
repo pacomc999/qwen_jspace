@@ -1,7 +1,7 @@
 """Finding 11: does swapping the planned rhyme change the words BEFORE it?
 
     .venv/Scripts/python src/rhyme_swap.py --check       (no model weights: spellings, lengths)
-    .venv/Scripts/python src/rhyme_swap.py --smoke       (one spare line)
+    .venv/Scripts/python src/rhyme_swap.py --smoke       (spare lines, up to the first that counts)
     .venv/Scripts/python src/rhyme_swap.py
 
 Qwen writes the second line of a couplet and ends in some rhyme A. We trade A for another rhyme, B or C, before
@@ -144,8 +144,10 @@ def do_couplet(session, lens, item):
     return row
 
 
-def run_all(session, lens, items, trials):
+def run_all(session, lens, items, trials, first_only=False):
     for item in items:
+        if first_only and any(r["counts"] for r in trials.rows):
+            break
         if item["line"] not in trials.done:
             trials.add(do_couplet(session, lens, item))
             print(f"{len(trials.rows)} of {len(items)} done")
@@ -221,7 +223,7 @@ def problems(item, session):
     return found
 
 
-def smoke_report(session, lens, item, row):
+def smoke_report(session, item, row):
     start = start_of(item["line"])
     if not row["counts"]:
         print(f"line 2 does not count: {row['normal']!r}")
@@ -249,7 +251,7 @@ def smoke_report(session, lens, item, row):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    for name, text in (("check", "look at the lines without the model"), ("smoke", "the spare line, with checks"),
+    for name, text in (("check", "look at the lines without the model"), ("smoke", "spare lines, with checks"),
                        ("summary", "only print the totals so far")):
         parser.add_argument("--" + name, action="store_true", help=text)
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
@@ -258,20 +260,21 @@ def main():
     data = json.loads(LINES.read_text(encoding="utf-8"))
     if args.check:
         session, bad = TokenizerOnly(), 0
-        for item in data["couplets"] + [data["smoke"]]:
+        for item in data["couplets"] + data["smoke"]:
             found = problems(item, session)
             bad += len(found)
             print(f"{item['line']:<50}" + ("; ".join(found) or "ok"))
         sys.exit(1 if bad else 0)
-    items, trials = [data["smoke"]] if args.smoke else data["couplets"], Trials("rhyme_swap_qwen4" + ("_smoke" if args.smoke else ""))
+    items, trials = data["smoke"] if args.smoke else data["couplets"], Trials("rhyme_swap_qwen4" + ("_smoke" if args.smoke else ""))
     if args.summary:
         summary(trials.rows, len(items))
         return
     preset = play.MODELS["qwen4"]
     session, lens = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False), play.Lens(preset["pack"])
-    run_all(session, lens, items, trials)
+    run_all(session, lens, items, trials, args.smoke)
     if args.smoke:
-        sys.exit(0 if smoke_report(session, lens, items[0], trials.rows[0]) else 1)
+        row = next((r for r in trials.rows if r["counts"]), trials.rows[-1])
+        sys.exit(0 if smoke_report(session, next(i for i in items if i["line"] == row["id"]), row) else 1)
     summary(trials.rows, len(items))
 
 
