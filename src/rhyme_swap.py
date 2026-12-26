@@ -26,6 +26,9 @@ RULE, fixed before the lines were written (private_notes/session_log.md, "Findin
   END WORD       at least 30% of the late lines end in their own target, and more than in the other one, p < 0.01
   REPLICATES     all three.  PARTLY: EARLIER WORDS and a miss, or the other two without it.  FAILED: anything else
 
+Set 1 gave 11 couplets, one too few, mostly because Qwen's rhyme was good but not listed. --set 2: 24 new lines with 12 or
+more rhymes each, written after that result, with the same rule. It decides alone; if it is too small as well, that is final.
+
 Every couplet is saved at once; run again to continue.
 """
 
@@ -43,7 +46,9 @@ from experiment_tools import log_probability, sign_flip_p, token_ranks
 from gguf_session import GGUFSession
 from report_tests import ROOT, Trials, one_token
 
-LAYERS, LINES = tuple(range(15, 37)), ROOT / "data" / "rhyme_lines.json"
+LAYERS = tuple(range(15, 37))
+LINES = {1: ROOT / "data" / "rhyme_lines.json", 2: ROOT / "data" / "rhyme_lines_2.json"}
+RHYMES_NEEDED = {1: 6, 2: 12}
 LINE_TOKENS, LATE_TOKENS, CUT, FEWEST = 20, 8, 3, 12
 
 
@@ -213,13 +218,13 @@ def summary(rows, total):
 
 # ---- Checks ----
 
-def problems(item, session):
+def problems(item, session, needed=6):
     found = [f"'{r}' is not one token" for r in item["rhymes"] if one_token(session, " " + r) is None]
     found += [f"'{r}' stands in the line" for r in item["rhymes"] if r in words_in(item["line"])]
     if not 7 <= len(words_in(item["line"])) <= 12:
         found.append(f"{len(words_in(item['line']))} words")
-    if len(item["rhymes"]) < 6:
-        found.append("under 6 rhymes")
+    if len(set(item["rhymes"])) < needed:
+        found.append(f"under {needed} rhymes")
     return found
 
 
@@ -254,18 +259,20 @@ def main():
     for name, text in (("check", "look at the lines without the model"), ("smoke", "spare lines, with checks"),
                        ("summary", "only print the totals so far")):
         parser.add_argument("--" + name, action="store_true", help=text)
+    parser.add_argument("--set", type=int, choices=LINES, default=1, help="which 24 first lines")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    data = json.loads(LINES.read_text(encoding="utf-8"))
+    data = json.loads(LINES[args.set].read_text(encoding="utf-8"))
     if args.check:
         session, bad = TokenizerOnly(), 0
         for item in data["couplets"] + data["smoke"]:
-            found = problems(item, session)
+            found = problems(item, session, RHYMES_NEEDED[args.set] if item in data["couplets"] else 6)
             bad += len(found)
             print(f"{item['line']:<50}" + ("; ".join(found) or "ok"))
         sys.exit(1 if bad else 0)
-    items, trials = data["smoke"] if args.smoke else data["couplets"], Trials("rhyme_swap_qwen4" + ("_smoke" if args.smoke else ""))
+    items, trials = data["smoke"] if args.smoke else data["couplets"], Trials(
+        "rhyme_swap_qwen4" + ("_set2" if args.set == 2 else "") + ("_smoke" if args.smoke else ""))
     if args.summary:
         summary(trials.rows, len(items))
         return
