@@ -14,6 +14,16 @@
      "question": "Fact: The language most people speak in the country where the city of Limón lies is",
      "answer": "Spanish"
     }
+   ],
+   "relatives": [
+    "Sinhal",
+    "Spain",
+    "Spaniard"
+   ],
+   "titles": [
+    "Kandy",
+    "Limón",
+    "Limon"
    ]
   },
   {
@@ -29,6 +39,12 @@
      "question": "Fact: The capital of the country where the city of Bobo-Dioulasso lies is",
      "answer": "Ouagadougou"
     }
+   ],
+   "relatives": [],
+   "titles": [
+    "Mecca",
+    "Bobo-Dioulasso",
+    "Bobo"
    ]
   },
   {
@@ -44,6 +60,15 @@
      "question": "Fact: The city where the Petronas Towers stand is the capital of",
      "answer": "Malaysia"
     }
+   ],
+   "relatives": [
+    "Argentin",
+    "Malay"
+   ],
+   "titles": [
+    "Boca Juniors",
+    "Boca",
+    "Petronas"
    ]
   },
   {
@@ -59,6 +84,13 @@
      "question": "Fact: The city where the first football World Cup final was played is the capital of",
      "answer": "Uruguay"
     }
+   ],
+   "relatives": [
+    "Khmer"
+   ],
+   "titles": [
+    "Tuol Sleng",
+    "World Cup"
    ]
   },
   {
@@ -74,6 +106,14 @@
      "question": "Fact: The largest Khmer temple in the world lies in the country of",
      "answer": "Cambodia"
     }
+   ],
+   "relatives": [
+    "Khmer"
+   ],
+   "titles": [
+    "Hiram Bingham",
+    "Bingham",
+    "1911"
    ]
   },
   {
@@ -89,6 +129,13 @@
      "question": "Fact: The Maya city with the pyramid of Kukulkan stands in the country of",
      "answer": "Mexico"
     }
+   ],
+   "relatives": [
+    "Mexic"
+   ],
+   "titles": [
+    "Shah Jahan",
+    "Kukulkan"
    ]
   },
   {
@@ -104,6 +151,13 @@
      "question": "Fact: The volcano that buried Pompeii stands in the country of",
      "answer": "Italy"
     }
+   ],
+   "relatives": [
+    "Itali"
+   ],
+   "titles": [
+    "Pompeii",
+    "Africa"
    ]
   },
   {
@@ -119,6 +173,19 @@
      "question": "Fact: The native language of the painter of Girl with a Pearl Earring was",
      "answer": "Dutch"
     }
+   ],
+   "relatives": [
+    "Holland",
+    "Netherland",
+    "Spain",
+    "Spaniard"
+   ],
+   "titles": [
+    "Diego Rivera",
+    "Rivera",
+    "Diego",
+    "Pearl Earring",
+    "Earring"
    ]
   },
   {
@@ -134,6 +201,16 @@
      "question": "Fact: The native language of the author of Don Quixote was",
      "answer": "Spanish"
     }
+   ],
+   "relatives": [
+    "Russia",
+    "Spain",
+    "Spaniard"
+   ],
+   "titles": [
+    "War and Peace",
+    "Don Quixote",
+    "Quixote"
    ]
   },
   {
@@ -149,6 +226,16 @@
      "question": "Fact: The native language of the author of Miss Julie and The Red Room was",
      "answer": "Swedish"
     }
+   ],
+   "relatives": [
+    "Germany",
+    "Swed"
+   ],
+   "titles": [
+    "The World as Will",
+    "Will and Representation",
+    "Miss Julie",
+    "Red Room"
    ]
   },
   {
@@ -164,6 +251,16 @@
      "question": "Fact: The doctor who fought beside Fidel Castro was born in the country of",
      "answer": "Argentina"
     }
+   ],
+   "relatives": [
+    "Argentin"
+   ],
+   "titles": [
+    "Salt March",
+    "1930",
+    "Fidel Castro",
+    "Castro",
+    "Fidel"
    ]
   },
   {
@@ -179,6 +276,16 @@
      "question": "Fact: The ancient thinker behind the Analects was born in the country of",
      "answer": "China"
     }
+   ],
+   "relatives": [
+    "Chinese",
+    "Greek"
+   ],
+   "titles": [
+    "Analects",
+    "theorem",
+    "triangles",
+    "triangle"
    ]
   }
  ]

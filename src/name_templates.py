@@ -20,7 +20,10 @@ RULE, fixed before the texts (private_notes/session_log.md, "53, words of severa
   Swaps both ways at double strength, layers 15 to 36, prompt only, never the first token: with the templates, with
   the lens directions of the names' FIRST PIECES, and the TWIN of the template swap (numbers shuffled).
   PARTLY (the most it can give): the new answer is on top with templates in at least 30% of the 20 swaps, with TWIN in at most
-           5%, and more often than with first pieces (exact McNemar p < 0.05).  FAILED: else.
+           5%, and more often than with first pieces (exact sign flips over the 10 pairs, p < 0.05).  FAILED: else.
+  A hit: the top next word starts the new answer AND the written text begins with it (" it" alone is not Italy).
+Beside it: McNemar over the 20 swaps, the sizes of the changes, and how often the name's first piece is the next word after
+a text. If that is under half, "the texts bring the topic, not clearly the name".
 """
 
 import argparse
@@ -33,15 +36,16 @@ import numpy as np
 
 import play
 import report_tests
+from asking_loads import exact_flip_p
 from english_words import WordDirections
 from experiment_tools import answer_starts, mcnemar, only_from, recorded, shuffled_replay
 from gguf_session import GGUFSession
-from remove_jspace import why_not
-from report_tests import Trials
+from remove_jspace import first_word_right, why_not
+from report_tests import Trials, rank
 
 DATA, LAYERS, NAME = report_tests.ROOT / "data", list(range(15, 37)), "name_templates_qwen4"
 TRAIN, TEXTS, PLACES, PEOPLE = 25, 30, 6, 4
-VERSIONS = ("templates", "first pieces", "twin")
+VERSIONS, NEW_WORDS = ("templates", "first pieces", "twin"), 6
 
 
 def folder():
@@ -95,8 +99,10 @@ def check(session, pairs):
         good &= not starts[0] & starts[1]
         for side in pair["names"]:
             own = all_texts.get(side["name"], [])
-            banned = [*names, *side["name"].split(), *answers]
-            named = [(w, x) for x in own for w in banned if re.search(rf"\b{re.escape(w)}", x, re.I)]
+            # words that begin like an answer or a relative of it; names, their pieces and the questions' titles as whole words
+            begins, whole = [*answers, *pair["relatives"]], [*names, *side["name"].split(), *pair["titles"]]
+            named = [(w, x) for x in own for w in begins if re.search(rf"\b{re.escape(w)}", x, re.I)]
+            named += [(w, x) for x in own for w in whole if re.search(rf"\b{re.escape(w)}\b", x, re.I)]
             if len(set(own)) != TEXTS or named:
                 print(f"  {side['name']}: {len(set(own))} different texts, named: {named[:3]}")
                 good = False
@@ -112,12 +118,13 @@ def read(session, trials, pairs):
     for name in (s["name"] for p in pairs for s in p["names"]):
         if name in trials.done:
             continue
-        states = []
+        states, ranks, first = [], [], session.tokenize(" " + name)[0]
         for text in all_texts[name]:
             run = session.run(text)
+            ranks.append(int(rank(run.first_logits, first)))
             states.append(np.stack([run.residuals[l][-1] for l in LAYERS]))
         np.save(folder() / f"{name}.npy", np.stack(states).astype(np.float32))
-        trials.add({"id": name, "texts": len(states)})
+        trials.add({"id": name, "texts": len(states), "ranks of the first piece": ranks})
         print(f"{name} read")
 
 
@@ -199,18 +206,23 @@ def swaps(session, lens, trials, pairs):
                 edit = (shuffled_replay(changes["templates"], session.n_streams, zlib.crc32(side["name"].encode())) if version == "twin"
                         else only_from(edits[version](), 1))
                 changes[version] = {}
-                run = session.run(prompt, 4, edits=recorded(edit, changes[version]), edit_new_tokens=False)
-                row[version] = {"new answer on top": int(np.argmax(run.first_logits)) in wanted, "text": run.text,
+                run = session.run(prompt, NEW_WORDS, edits=recorded(edit, changes[version]), edit_new_tokens=False)
+                hit = int(np.argmax(run.first_logits)) in wanted and first_word_right(run.text, other["answer"], len(run.new_tokens) == NEW_WORDS)
+                row[version] = {"new answer on top": bool(hit), "text": run.text,
                                 "size": float(np.sqrt(sum((c.astype(np.float64) ** 2).sum() for c in changes[version].values())))}
             trials.add({"id": side["name"], "to": other["name"], "wrong without an edit": wrong, **row})
             print(f"{side['name']} done")
 
 
-def summary(gate, rows, total=20):
+def summary(gate, rows, texts_read=(), total=20):
     if gate is None:
         print("the templates are not built yet")
         return
     print(f"held out texts point to their own name: {gate['among all']:.0%} among all 20, {gate['over the partner']:.0%} against the partner")
+    if texts_read:
+        on_top = np.mean([x == 1 for r in texts_read for x in r["ranks of the first piece"]])
+        print(f"the name's first piece is the next word after {on_top:.0%} of the texts"
+              + ("" if on_top >= 0.5 else ": the texts bring the topic, not clearly the name"))
     if not gate_passes(gate):
         print("RULE: CANNOT BE JUDGED: the templates do not recognise their names")
         return
@@ -219,10 +231,12 @@ def summary(gate, rows, total=20):
         return
     hits = {v: np.array([r[v]["new answer on top"] for r in rows]) for v in VERSIONS}
     print("new answer on top: " + ", ".join(f"{v} {h.sum()} of {len(h)}" for v, h in hits.items()))
-    p = mcnemar(hits["templates"], hits["first pieces"])
+    print("middle size of the change: " + ", ".join(f"{v} {np.median([r[v]['size'] for r in rows]):.1f}" for v in VERSIONS))
+    better = hits["templates"].astype(float) - hits["first pieces"]
+    p = exact_flip_p(better.reshape(-1, 2).sum(1))                 # the two directions of a pair stand next to each other
     good = (hits["templates"].mean() >= 0.3 and hits["twin"].mean() <= 0.05 and p < 0.05
             and hits["templates"].sum() > hits["first pieces"].sum())
-    print(f"templates against first pieces: p {p:.4f}\nRULE: " + ("PARTLY: templates carry names of several tokens" if good else "FAILED"))
+    print(f"templates against first pieces: p {p:.4f} by pair (McNemar {mcnemar(hits['templates'], hits['first pieces']):.4f})\nRULE: " + ("PARTLY: templates carry names of several tokens" if good else "FAILED"))
 
 
 def main():
@@ -257,7 +271,7 @@ def main():
         if not gate.rows or not gate_passes(gate.rows[0]):
             sys.exit("the gate is not passed")
         swaps(session, play.Lens(preset["pack"]), results, pairs)
-    summary(gate.rows[0] if gate.rows else None, results.rows)
+    summary(gate.rows[0] if gate.rows else None, results.rows, reading.rows)
 
 
 if __name__ == "__main__":

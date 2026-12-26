@@ -2490,7 +2490,7 @@ def check_name_templates():
                 printed.truncate(0), printed.seek(0)
                 nt.summary(gate.rows[0], results.rows[:-1])
                 assert not knows or "RULE" not in printed.getvalue()
-                nt.summary(gate.rows[0], results.rows)
+                nt.summary(gate.rows[0], results.rows, reading.rows)
                 texts[knows] = printed.getvalue()
             finally:
                 report_tests.ROOT = old_root
