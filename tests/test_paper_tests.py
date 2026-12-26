@@ -1794,6 +1794,10 @@ def check_asking_pairs():
     counted = asking_pairs.counted_pairs(pairs, answers)
     assert len(counted) == 11 and pairs[3] not in counted
     assert all(asking_pairs.other_question(counted, i) != p["question"] for i, p in enumerate(counted))
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        asking_pairs.summary([{**r, "id": r["pair"] + r["id"]} for r in rows(1, 9, 2, 3)],
+                             [{"pair": str(i), "kind": "form" if i < 4 else "topic"} for i in range(10)])
+    assert "form pairs (4): next word 1.0" in out.getvalue() and "RULE: REPLICATES" in out.getvalue(), out.getvalue()
     leaky = {**pairs[0], "question": "Is Tom sad?"}
     assert any("question holds" in x for x in asking_pairs.problems(leaky, ConceptModel(ConceptLens(), "lens")))
     print("ok    asking pairs: every line of the rule, the gate, the items")

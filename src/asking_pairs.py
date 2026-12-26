@@ -15,11 +15,13 @@ Count: at how many passage tokens is an expected word in the lens top 10, at any
 RULE, fixed before the items were written (private_notes/session_log.md, "Finding 7, follow-up")
   gate          a pair counts if both answers hold an expected word. Under 8 pairs: up to 4 replacement pairs, once.
                 Still under 8: CANNOT BE JUDGED
-  tests         by pair (mean of its two passages), sign flips
+  tests         by pair (mean of its two passages), exact sign flips
   1 ASKING      own above next word, p < 0.01, and above it in at least two thirds of the passages
   2 RIGHT NAME  own question: expected words above opposite words, p < 0.05
   3 THIS ONE    own above other question, p < 0.05
   4 NOT THE END line 1 without the last 3 passage tokens, p < 0.05
+  Shown apart, no verdict: pairs about the form of a text (as in the paper) and pairs about its topic, and how many
+  passages hold an expected word at 5 or more tokens even with the next word question (then little is left to gain).
   REPLICATES    all four.  PARTLY: line 1 holds, another is missed.  FAILED: line 1 does not hold
 """
 
@@ -31,8 +33,8 @@ import numpy as np
 
 import llama_ffi
 import play
-from asking_loads import LAST, NEW_WORDS, count, load, question_prompt, read_item, spellings
-from experiment_tools import holds_word, sign_flip_p
+from asking_loads import LAST, NEW_WORDS, count, exact_flip_p, load, question_prompt, read_item, spellings
+from experiment_tools import holds_word
 from gguf_session import GGUFSession
 from report_tests import ROOT, Trials
 
@@ -114,7 +116,7 @@ def judge(rows):
     differences = {"ASKING": get("own") - get("next word"), "RIGHT NAME": get("own") - get("own", "foils"),
                    "THIS ONE": get("own") - get("other"),
                    "NOT THE END": get("own", skip=LAST) - get("next word", skip=LAST)}
-    tests = {name: (float(d.mean()), sign_flip_p(by_pair(d))) for name, d in differences.items()}
+    tests = {name: (float(d.mean()), exact_flip_p(by_pair(d))) for name, d in differences.items()}
     above = float((differences["ASKING"] > 0).mean())
     if len(names) < FEWEST:
         return "CANNOT BE JUDGED: fewer than 8 pairs answered", tests, above
@@ -141,9 +143,17 @@ def summary(rows, counted):
         shown = [count(r, q)[0] for q in ("next word", "own", "other")]
         print(f"{r['id']:<16}{len(r['runs']['own']['expected']):>7}{shown[0]:>11}{shown[1]:>5}{shown[2]:>7}{count(r, 'own', 'foils')[0]:>16}")
     verdict, tests, above = judge(rows)
+    kinds = {p["pair"]: p["kind"] for p in counted}
     for name, (mean, p) in tests.items():
         print(f"  {name:<12} {mean:+.2f} tokens, p {p:.4f}")
-    print(f"  own above next word in {above:.0%} of the passages\nRULE: {verdict}")
+    print(f"  own above next word in {above:.0%} of the passages")
+    for kind in sorted({kinds[r["pair"]] for r in rows}):          # described only
+        some = [r for r in rows if kinds[r["pair"]] == kind]
+        means = [np.mean([count(r, q)[0] for r in some]) for q in ("next word", "own", "other")]
+        print(f"  {kind} pairs ({len(some) // 2}): next word {means[0]:.1f}, own {means[1]:.1f}, other {means[2]:.1f} tokens (no verdict)")
+    full = sum(count(r, "next word")[0] >= 5 for r in rows)
+    print(f"  {full} of {len(rows)} passages hold an expected word at 5 or more tokens with the next word question (no verdict)")
+    print(f"RULE: {verdict}")
 
 
 def smoke_report(rows, pair, session):
