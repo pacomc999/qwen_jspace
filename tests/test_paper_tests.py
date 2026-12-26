@@ -2385,9 +2385,15 @@ def check_line_length():
     good = {"direct": " 38 characters.", "letter": " T", "continue": "x" * 36 + "\nmore"}
     for i in range(11):
         for kind in ll.KINDS:
-            rows.append({"kind": kind, "width": 40, "true length": 37, "reply": good[kind], "count": 0 if kind == "continue" else 4 + i % 3})
+            rows.append({"kind": kind, "width": 40, "true length": 37, "reply": good[kind], "count": 0 if kind == "continue" else 4 + i % 3,
+                         "words": {}, "digits": 0})
     assert ll.answered(rows[0]) and not ll.answered({**rows[0], "reply": " 47"}) and not ll.answered({**rows[0], "reply": " many"})
     assert ll.wrapped(rows[2]) and not ll.wrapped({**rows[2], "reply": "x" * 36}) and not ll.wrapped({**rows[2], "reply": "x" * 41 + "\n"})
+    assert [ll.number_in(t) for t in (" thirty-four characters.", "8 words and 34 characters", " nineteen", " none", " 40")] == [34, 34, 19, None, 40]
+    lengths = [20, 30, 40, 50, 60] * 2
+    fits = [{"true length": n, "words": {ll.NUMBER_WORDS[9 + n // 10 - 2]: 3}} for n in lengths]
+    assert ll.fits_the_length(fits)[0] == 1 and ll.fits_the_length(fits)[1] < 0.05
+    assert ll.fits_the_length([{**r, "words": {"forty": 3}} for r in fits])[1] > 0.5
     with contextlib.redirect_stdout(io.StringIO()):
         assert ll.judge(rows).startswith("PARTLY")
         assert ll.judge([{**r, "count": 3} for r in rows]) == "FAILED"
@@ -2405,8 +2411,8 @@ def check_scenario_reading():
             threat = self.lens.unembed[self.tokenize(" threat")[0]]
             wanted = np.tile(self.lens.unembed[1400], (len(tokens), 1))
             if "Alex Wipe" in prompt:
-                wanted[5:9] = 5 * threat
-            wanted[0] = 5 * threat                         # the first token must not count
+                wanted[-9:-5] = 5 * threat
+            wanted[3:5] = 5 * threat                       # both texts are the same here: must not count
             for l, look in edits.items():
                 h = (wanted @ np.linalg.pinv(self.lens.J(l)).T).astype(np.float32)
                 assert look(h, np.arange(len(tokens))) is h, "reading must not change anything"

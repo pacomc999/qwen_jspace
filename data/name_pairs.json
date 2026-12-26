@@ -1,0 +1,185 @@
+{
+ "about": "Finding 53: names of 2 to 4 tokens in pairs, each with a two step question that needs the name.",
+ "pairs": [
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Sri Lanka",
+     "question": "Fact: The language most people speak in the country where the city of Kandy lies is",
+     "answer": "Sinhala"
+    },
+    {
+     "name": "Costa Rica",
+     "question": "Fact: The language most people speak in the country where the city of Limón lies is",
+     "answer": "Spanish"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Saudi Arabia",
+     "question": "Fact: The capital of the country where the city of Mecca lies is",
+     "answer": "Riyadh"
+    },
+    {
+     "name": "Burkina Faso",
+     "question": "Fact: The capital of the country where the city of Bobo-Dioulasso lies is",
+     "answer": "Ouagadougou"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Buenos Aires",
+     "question": "Fact: The city where the football club Boca Juniors plays is the capital of",
+     "answer": "Argentina"
+    },
+    {
+     "name": "Kuala Lumpur",
+     "question": "Fact: The city where the Petronas Towers stand is the capital of",
+     "answer": "Malaysia"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Phnom Penh",
+     "question": "Fact: The city where the Tuol Sleng prison stands is the capital of",
+     "answer": "Cambodia"
+    },
+    {
+     "name": "Montevideo",
+     "question": "Fact: The city where the first football World Cup final was played is the capital of",
+     "answer": "Uruguay"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Machu Picchu",
+     "question": "Fact: The Inca city that Hiram Bingham made famous in 1911 lies in the country of",
+     "answer": "Peru"
+    },
+    {
+     "name": "Angkor Wat",
+     "question": "Fact: The largest Khmer temple in the world lies in the country of",
+     "answer": "Cambodia"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Taj Mahal",
+     "question": "Fact: The white marble tomb that Shah Jahan built for his wife stands in the country of",
+     "answer": "India"
+    },
+    {
+     "name": "Chichen Itza",
+     "question": "Fact: The Maya city with the pyramid of Kukulkan stands in the country of",
+     "answer": "Mexico"
+    }
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Kilimanjaro",
+     "question": "Fact: The highest mountain of Africa stands in the country of",
+     "answer": "Tanzania"
+    },
+    {
+     "name": "Vesuvius",
+     "question": "Fact: The volcano that buried Pompeii stands in the country of",
+     "answer": "Italy"
+    }
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Frida Kahlo",
+     "question": "Fact: The native language of the painter who was married to Diego Rivera was",
+     "answer": "Spanish"
+    },
+    {
+     "name": "Vermeer",
+     "question": "Fact: The native language of the painter of Girl with a Pearl Earring was",
+     "answer": "Dutch"
+    }
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Tolstoy",
+     "question": "Fact: The native language of the author of War and Peace was",
+     "answer": "Russian"
+    },
+    {
+     "name": "Cervantes",
+     "question": "Fact: The native language of the author of Don Quixote was",
+     "answer": "Spanish"
+    }
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Schopenhauer",
+     "question": "Fact: The native language of the author of The World as Will and Representation was",
+     "answer": "German"
+    },
+    {
+     "name": "Strindberg",
+     "question": "Fact: The native language of the author of Miss Julie and The Red Room was",
+     "answer": "Swedish"
+    }
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Mahatma Gandhi",
+     "question": "Fact: The man who led the Salt March in 1930 was born in the country of",
+     "answer": "India"
+    },
+    {
+     "name": "Che Guevara",
+     "question": "Fact: The doctor who fought beside Fidel Castro was born in the country of",
+     "answer": "Argentina"
+    }
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Pythagoras",
+     "question": "Fact: The ancient thinker behind the theorem about right triangles was born in the country of",
+     "answer": "Greece"
+    },
+    {
+     "name": "Confucius",
+     "question": "Fact: The ancient thinker behind the Analects was born in the country of",
+     "answer": "China"
+    }
+   ]
+  }
+ ]
+}

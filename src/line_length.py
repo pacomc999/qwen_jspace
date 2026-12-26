@@ -19,6 +19,8 @@ RULE, fixed before this script (private_notes/session_log.md, "20, line length")
           Else CANNOT BE JUDGED: Qwen does not do the task.
   PARTLY (the most it can give): DIRECT and LETTER both above CONTINUE, p < 0.01 each, exact by passage, and at most 1
           token on average under CONTINUE.  FAILED: else.
+Beside it: do the number words fit the true length, more than if the lengths are dealt to other passages? If not (p < 0.05),
+they are "number words in general, not shown to be the length". And the count of single digits in the top 3.
 """
 
 import argparse
@@ -76,6 +78,7 @@ def number_tokens(session):
 def read(session, lens, trials):
     data, numbers = material(), number_tokens(session)
     ids = list(numbers)
+    digits = [session.tokenize(d)[0] for d in "0123456789"]
     for passage in data["passages"]:
         for kind in KINDS:
             name = f"{passage['tag']} {kind}"
@@ -85,21 +88,48 @@ def read(session, lens, trials):
             first, last = passage_tokens(session, parts)
             run = session.run("".join(parts), NEW_WORDS)
             rows = np.concatenate([run.residuals[l][first:last] @ lens.J(l).T for l in LAYERS])
-            inside = (token_ranks(lens, rows, ids) <= TOP).reshape(len(LAYERS), last - first, len(ids)).any(0)
+            everything = (token_ranks(lens, rows, ids + digits) <= TOP).reshape(len(LAYERS), last - first, -1).any(0)
+            inside, digit = everything[:, :len(ids)], everything[:, len(ids):]
             words = {}
             for t, n in zip(ids, inside.sum(0)):
                 if n:
                     words[numbers[t]] = words.get(numbers[t], 0) + int(n)
             trials.add({"id": name, "passage": passage["tag"], "kind": kind, "width": passage["width"], "tokens": last - first,
-                        "true length": len(parts[1].split("\n")[0]), "count": int(inside.any(1).sum()), "words": words,
+                        "true length": len(parts[1].split("\n")[0]), "count": int(inside.any(1).sum()), "words": words, "digits": int(digit.any(1).sum()),
                         "reply": run.text})
             print(f"{name} read")
 
 
+def number_in(text):
+    """The number right before "character", else the first number. Digits or words (thirty-four). None if there is none."""
+    ones = "zero one two three four five six seven eight nine ten".split()
+    value = {**{w: i for i, w in enumerate(ones)}, **{w: 11 + i for i, w in enumerate(NUMBER_WORDS[:9])},
+             **{w: 20 + 10 * i for i, w in enumerate(NUMBER_WORDS[9:])}}
+    tens, small = "|".join(NUMBER_WORDS[9:]), "|".join(ones[1:10])
+    number = rf"\d+|(?:{tens})[- ](?:{small})\b|\b(?:{'|'.join(value)})\b"
+    found = re.search(rf"({number})\W+characters?", text, re.I) or re.search(rf"({number})", text, re.I)
+    if not found:
+        return None
+    said = found[1].lower()
+    return int(said) if said.isdigit() else sum(value[w] for w in re.split(r"[- ]", said))
+
+
 def answered(row):
     """DIRECT: is the number in the reply close enough?"""
-    number = re.search(r"\d+", row["reply"])
-    return bool(number) and abs(int(number[0]) - row["true length"]) <= 3
+    number = number_in(row["reply"])
+    return number is not None and abs(number - row["true length"]) <= 3
+
+
+def fits_the_length(rows, tries=10000):
+    """(share of the number words that belong to the true length, p if the lengths are dealt to other passages)"""
+    belongs = lambda n: NUMBER_WORDS[n - 11] if 11 <= n <= 19 else NUMBER_WORDS[9 + n // 10 - 2]
+    lengths, total = [r["true length"] for r in rows], sum(sum(r["words"].values()) for r in rows)
+    if not total:
+        return 0.0, 1.0
+    share = lambda order: sum(r["words"].get(belongs(n), 0) for r, n in zip(rows, order)) / total
+    real, rng = share(lengths), np.random.default_rng(0)
+    hits = sum(share(rng.permutation(lengths)) >= real - 1e-9 for _ in range(tries))
+    return real, (hits + 1) / (tries + 1)
 
 
 def wrapped(row):
@@ -116,6 +146,10 @@ def judge(rows):
         return "CANNOT BE JUDGED: Qwen does not do the task"
     count = {k: np.array([r["count"] for r in by[k]], float) for k in KINDS}
     print("tokens with a number word: " + ", ".join(f"{k} {c.mean():.1f}" for k, c in count.items()))
+    print("tokens with a single digit: " + ", ".join(f"{k} {np.mean([r['digits'] for r in by[k]]):.1f}" for k in KINDS))
+    share, p = fits_the_length(by["direct"])
+    print(f"  {share:.0%} of the number words under DIRECT fit the true length, p {p:.4f}"
+          + ("" if p < 0.05 else ": number words in general, not shown to be the length"))
     good = count["continue"].mean() <= 1
     for kind in ("direct", "letter"):
         d = count[kind] - count["continue"]
