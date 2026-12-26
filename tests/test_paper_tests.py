@@ -1744,7 +1744,7 @@ def check_asking_loads():
     assert judge(1, 9, 2, 3) == "REPLICATES" and judge(9, 9, 2, 3) == "FAILED"
     assert judge(1, 9, 2, 12) == "PARTLY: the question loads a family of possible answers"
     assert judge(1, 9, 12, 3) == "PARTLY: any question about the passage loads it"
-    assert judge(1, 9, 2, 3, right=4).startswith("CANNOT")
+    assert judge(1, 9, 2, 3, right=5).startswith("CANNOT") and judge(1, 9, 2, 3, right=6) == "REPLICATES"
     assert asking_loads.exact_flip_p([1] * 7) == 2 / 128
     assert asking_loads.count(rows(1, 9, 2, 3)[0], "own", skip_last=15) == (5, 5.0)
 
@@ -1846,11 +1846,19 @@ def check_arithmetic_order():
         made = rows(start, n)
         E = arithmetic_order.evidence(made)
         return arithmetic_order.verdict(made, E, arithmetic_order.arrival(E))
+    # a digit that nearly every problem uses has no usual rank: its problems are left out, without an error
+    few = [{**r, "values": (1, 2, 3), "operands": (4, 5, 6, 7)} for r in rows(lambda p: (20, 24, 30), 30)]
+    assert not arithmetic_order.comparable(few).any() and np.isnan(arithmetic_order.evidence(few)[0, 0]).all()
+    assert arithmetic_order.comparable(rows(lambda p: (20, 24, 30))).all()
     made = rows(lambda p: (20, 24, 30))
     assert (arithmetic_order.arrival(arithmetic_order.evidence(made)) == [20, 24, 30]).all()
     assert result(lambda p: (20, 24, 30)).startswith("PARTLY") and result(lambda p: (24, 20, 30)) == "FAILED: no order shown"
     assert "follows the text" in result(lambda p: (20, 24, 30) if p["form"] == "plain" else (24, 20, 30))
     assert result(lambda p: (40, 24, 30)) == "FAILED: not present: step 1"
+    made = rows(lambda p: (20, 24, 30))
+    T = arithmetic_order.arrival(arithmetic_order.evidence(made))
+    T[10:, 0] = np.nan
+    assert "arrival layer in too few" in arithmetic_order.verdict(made, arithmetic_order.evidence(made), T)
     assert result(lambda p: (20, 24, 30), 32).startswith("CANNOT")
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):
@@ -1876,23 +1884,30 @@ def check_middle_before_answer():
     row = module.ask(model, lens, {**item, "clean": clean})
     with contextlib.redirect_stdout(io.StringIO()) as printed:
         assert module.smoke_report(row), printed.getvalue()
-    assert len(row["runs"]) == 20 and module.gains([row], "middle").min() > 0
+    assert len(row["runs"]) == 27 and module.gains([row], "middle").min() > 0
 
-    def rows(middle, answer, trimmed, n=21, twin=0.0):
+    spell = lambda old, item: model.piece(module.new_answer_token(model, item, model.tokenize(old)[0]))
+    assert spell("Tag", {"answer": "Tag", "new answer": "neu"}) == "neu"
+    assert spell(" Six", {"answer": "six", "new answer": "four"}) == " Four"
+
+    def rows(middle, answer, trimmed, n=21, twin=0.0, pieces=None):
         """gains per window for each edit; three questions per word pair"""
         out, noise = [], np.random.default_rng(5)
         for q in range(n):
             runs = {}
-            for version, g in zip(module.EDITS, (middle, answer, trimmed)):
+            for version, g in zip(module.EDITS, (middle, answer, pieces or answer, trimmed)):
                 for (a, b), x in zip(module.WINDOWS, g):
                     runs[f"{a}-{b} {version}"] = {"log p new": x + noise.normal() / 5, "log p old": 0.0, "new on top": False, "share of h": 0.1}
-            for version in ("middle", "answer"):
+            for version in module.EDITS[:3]:
                 runs[f"31-34 {version} twin"] = {"log p new": twin, "log p old": 0.0}
             out.append({"id": str(q), "english": f"word {q // 2}", "new english": "other", "clean": {"log p new": 0.0, "log p old": 0.0}, "runs": runs})
         return out
     early, late = (0, 1, 4, 6, 4, 0), (0, 0, 0, 1, 6, 6)
-    assert module.verdict(rows(early, late, early)) == "REPLICATES"
-    assert module.verdict(rows(late, late, late)) == "FAILED" and module.verdict(rows(late, early, late)) == "FAILED"
+    assert module.verdict(rows(early, late, early)).startswith("REPLICATES")
+    assert module.verdict(rows(late, late, late)).startswith("FAILED") and module.verdict(rows(late, early, late)).startswith("FAILED")
+    # one answer swap alone is never enough
+    assert module.verdict(rows(early, early, early, pieces=late)).startswith("FAILED")
+    assert module.verdict(rows(early, late, early, pieces=(0,) * 6)).startswith("PARTLY")
     assert "without the answer part" in module.verdict(rows(early, late, late))
     assert "may be a push on the answer" in module.verdict(rows(early, late, (0,) * 6))
     assert module.verdict(rows(early, late, early, n=11)).startswith("CANNOT")

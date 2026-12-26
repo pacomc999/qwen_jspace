@@ -21,7 +21,9 @@ RULE, fixed before any run (private_notes/session_log.md, "Finding 16")
   PRESENT   mean E over layers 20 to 38 above 0, p < 0.01, for step 1 and for step 2
   ORDER     T(step 1) below T(step 2) in at least two thirds of the problems without a tie, p < 0.01 (sign flips
             of the differences), and the mean difference has the same sign in both forms
-  PARTLY    PRESENT and ORDER. FAILED otherwise. CANNOT BE JUDGED under 24 counted problems or 10 in one form
+  PARTLY    PRESENT and ORDER. FAILED otherwise. CANNOT BE JUDGED under 24 counted problems or 10 in one form,
+            also if so few have a T for both steps
+  Left out: problems with a step whose digit has fewer than 5 other problems to give its usual rank.
   If only the plain form shows the order: FAILED, the order follows the text, not the calculation.
 
 The paper's 55 problems are run too (--released) and only described. Every problem is saved at once; run
@@ -43,6 +45,7 @@ from report_tests import Trials, one_token
 
 LAYERS, SEARCH, PRESENT_LAYERS = tuple(range(40)), (10, 38), (20, 38)
 FORMS, PER_FORM, SEED, DIGITS = ("plain", "turned"), 32, 16, tuple(range(1, 10))
+FEWEST, FEWEST_PER_FORM, FEWEST_OTHERS = 24, 10, 5
 SIGNS = {"+": lambda x, y: x + y, "-": lambda x, y: x - y, "*": lambda x, y: x * y}
 WORD_OF = {int(digit): word for word, digit in NUMBERS.items()}
 
@@ -114,7 +117,7 @@ def digit_forms(session):
 
 
 def read_problem(session, lens, problem, forms):
-    run = session.run(problem["prompt"], 2)
+    run = session.run(problem["prompt"], 2 if "values" in problem else 4)
     rows = np.stack([lens.J(l) @ run.residuals[l][-1] for l in LAYERS])
     tokens = [t for n in DIGITS for t in forms[n]]
     ranks, start, best = token_ranks(lens, rows, tokens), 0, []
@@ -122,7 +125,7 @@ def read_problem(session, lens, problem, forms):
         best.append(ranks[:, start:start + len(forms[n])].min(1).tolist())
         start += len(forms[n])
     first = session.piece(int(np.argmax(run.first_logits))).strip()
-    right = first == str(problem["values"][2]) if "values" in problem else run.text.strip().startswith(problem["target"][:1])
+    right = first == str(problem["values"][2]) if "values" in problem else run.text.strip().split(" ")[0].rstrip(".,") == problem["target"]
     return {**problem, "text": run.text, "right": right, "ranks": best,
             "tokens": [session.piece(t) for t in run.prompt_tokens]}
 
@@ -137,12 +140,24 @@ def run_all(session, lens, problems, trials):
 
 # ---- Summary ----
 
+def others(rows):
+    """{digit: number of problems in which it is neither a value nor an operand}"""
+    return {n: sum(n not in {*r["values"], *r["operands"]} for r in rows) for n in DIGITS}
+
+
+def comparable(rows):
+    """Which problems have enough others to say how high both step digits usually rank?"""
+    enough = {n for n, count in others(rows).items() if count >= FEWEST_OTHERS}
+    return np.array([set(r["values"][:2]) <= enough for r in rows], bool)
+
+
 def evidence(rows):
-    """E for the three values of every counted problem: [problems, values, layers]"""
+    """E for the three values of every counted problem: [problems, values, layers], nan without other problems"""
     logs = np.log2(np.array([r["ranks"] for r in rows], float))              # [problems, digits, layers]
     taken = [{*r["values"], *r["operands"]} for r in rows]
     usual = {n: logs[[n not in t for t in taken], n - 1].mean(0) for n in DIGITS if any(n not in t for t in taken)}
-    return np.array([[usual[v] - log[v - 1] for v in r["values"]] for r, log in zip(rows, logs)])
+    nothing = np.full(len(LAYERS), np.nan)
+    return np.array([[usual.get(v, nothing) - log[v - 1] for v in r["values"]] for r, log in zip(rows, logs)])
 
 
 def arrival(E):
@@ -166,13 +181,16 @@ def in_order(result):
 
 def verdict(rows, E, T):
     form = np.array([r["form"] for r in rows])
-    sizes = [int((form == f).sum()) for f in FORMS]
-    if len(rows) < 24 or min(sizes) < 10:
+    timed = ~np.isnan(T[:, :2]).any(1)
+    few = lambda chosen: chosen.sum() < FEWEST or min((chosen & (form == f)).sum() for f in FORMS) < FEWEST_PER_FORM
+    if few(np.ones(len(rows), bool)):
         return "CANNOT BE JUDGED: too few right answers"
     level = E[:, :2, PRESENT_LAYERS[0]:PRESENT_LAYERS[1] + 1].mean(-1)
     absent = [f"step {i + 1}" for i in range(2) if not (level[:, i].mean() > 0 and sign_flip_p(level[:, i]) < 0.01)]
     if absent:
         return "FAILED: not present: " + ", ".join(absent)
+    if few(timed):
+        return "CANNOT BE JUDGED: both steps have an arrival layer in too few problems"
     by_form = [order(T[form == f], 0, 1) for f in FORMS]
     if in_order(order(T, 0, 1)) and min(by_form[0][1], by_form[1][1]) > 0:
         return "PARTLY: the steps enter the lens in the order of the calculation (read only)"
@@ -187,16 +205,21 @@ def summary(rows, total):
         return
     counted = [r for r in rows if r["right"]]
     print("right answers: " + ", ".join(f"{f} {sum(r['form'] == f for r in counted)} of {sum(r['form'] == f for r in rows)}" for f in FORMS))
-    if len(counted) < 2:
+    print("problems that give each digit its usual rank: " + ", ".join(f"{n}: {c}" for n, c in others(counted).items()))
+    keep = comparable(counted)
+    print(f"left out, a step digit with fewer than {FEWEST_OTHERS} of these: {int((~keep).sum())}")
+    if keep.sum() < 2:
         print("RULE: CANNOT BE JUDGED: too few right answers")
         return
-    E = evidence(counted)
+    E = evidence(counted)[keep]
+    counted = [r for r, k in zip(counted, keep) if k]
     T, form = arrival(E), np.array([r["form"] for r in counted])
     print("\nmean E (log2 ranks better than usual)\nlayer      " + "".join(f"{l:>6}" for l in range(10, 40, 3)))
     for i, name in enumerate(("step 1", "step 2", "answer")):
-        print(f"{name:<11}" + "".join(f"{E[:, i, l].mean():>+6.1f}" for l in range(10, 40, 3))
+        print(f"{name:<11}" + "".join(f"{np.nanmean(E[:, i, l]):>+6.1f}" for l in range(10, 40, 3))
               + f"   middle T {np.nanmedian(T[:, i]):.0f}")
-    for label, chosen in (("all", np.ones(len(form), bool)), *((f, form == f) for f in FORMS)):
+    no_one = np.array([1 not in r["values"][:2] for r in counted])
+    for label, chosen in (("all", np.ones(len(form), bool)), *((f, form == f) for f in FORMS), ("no 1s", no_one)):
         if chosen.any():
             for name, pair in (("step 1 before step 2", (0, 1)), ("step 2 before answer (expected)", (1, 2))):
                 share, difference, p, used = order(T[chosen], *pair)

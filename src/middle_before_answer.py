@@ -7,20 +7,25 @@ middle step) or the foreign answer itself, in six windows of layers, and ask whe
 Questions: the 21 counted ones of english_words.py (that test must have been run). Edits: double strength,
 whole prompt but the first token, target amounts from the normal run.
     middle     old English word <-> new English word
-    answer     the model's own answer token <-> first token of the new answer in the same spelling
-    middle, answer part removed    the first change without its part along those two answer tokens
-    twins of the first two at layers 31 to 34 only
+    answer, whole word     " sechs" <-> " vier", whole words with a space, like the English ones
+    answer, first token    the model's own answer token <-> first token of the new answer in the same spelling.
+                           Often a mere piece ("h" for huit), and spelling is late by nature: never alone
+    middle, answer part removed    the first change without its part along those four answer tokens
+    twins of the first three at layers 31 to 34 only
 
     G = change of log p(new answer) - log p(old answer) against the normal run
     depth of an edit = mean of the windows' middle layers, weighted by G (G below 0 counts as 0)
 
 RULE, fixed before any run (private_notes/session_log.md, "Finding 14"). Tests go by unordered word pair.
+Worked out against each answer swap by itself:
   A question counts if both edits have a G of at least 1 in some window.
   CANNOT BE JUDGED   under 12 questions or 6 pairs, or an edit does not beat its twin at 31 to 34 (p < 0.05)
   REPLICATES         the answer acts at least 2 layers deeper, p < 0.01, the middle step is earlier in at least two
                      thirds of the questions, and without the answer part it still is (2 layers, p < 0.05)
   PARTLY             the middle step is earlier (p < 0.05), but another line is missed
+                     (the line without the answer part needs 12 questions and 6 pairs with a depth)
   FAILED             anything else
+Together: REPLICATES if both replicate, FAILED if one failed, CANNOT BE JUDGED if both cannot, else PARTLY.
 A swap can only exchange what is there: an early answer swap is small because the answer is not there yet.
 So say "the middle step is there and can be used earlier than the answer", never "the model stops using it".
 
@@ -44,13 +49,20 @@ from report_tests import Trials, one_token
 
 WINDOWS = tuple((first, first + 3) for first in range(15, 36, 4))
 TWIN_WINDOW, STRENGTH, NEW_WORDS = (31, 34), 2, 3
-EDITS = ("middle", "answer", "middle, answer part removed")
+MIDDLE, TRIMMED = "middle", "middle, answer part removed"
+ANSWERS = ("answer, whole word", "answer, first token")
+EDITS = (MIDDLE, *ANSWERS, TRIMMED)
+OFTEN = ("down", "far")                 # 8 of the 21 questions
 
 
 def new_answer_token(session, item, old):
-    """First token of the new answer, spelled as the model spells the old one (space, capital)."""
+    """First token of the new answer, spelled as the model spells the old one.
+
+    A capital is copied only if the listed old answer has none: German Tag keeps its own.
+    """
     piece, word = session.piece(old), item["new answer"]
-    word = word[:1].upper() + word[1:] if piece.strip()[:1].isupper() else word
+    if piece.strip()[:1].isupper() and not item["answer"][:1].isupper():
+        word = word[:1].upper() + word[1:]
     return session.tokenize((" " if piece.startswith(" ") else "") + word)[0]
 
 
@@ -74,7 +86,10 @@ def ask(session, lens, item):
         return {**row, "skipped": "same first token"}
     starts = [answer_starts(session, item[k]) for k in ("new answer", "answer")]
     english = [one_token(session, " " + item[k]) for k in ("english", "new english")]
-    words = WordDirections(lens, range(WINDOWS[0][0], WINDOWS[-1][1] + 1), [*english, old, new])
+    whole = [one_token(session, " " + item[k]) for k in ("answer", "new answer")]
+    if None in whole:
+        return {**row, "skipped": "no whole word form"}
+    words = WordDirections(lens, range(WINDOWS[0][0], WINDOWS[-1][1] + 1), [*english, *whole, old, new])
     row |= {"clean": measured(session, clean, *starts), "saved clean": item["clean"], "runs": {}, "amounts apart": 0.0, "first token": 0.0}
     seed, changes = zlib.crc32(item["name"].encode()), {}
 
@@ -91,11 +106,11 @@ def ask(session, lens, item):
 
     for window in WINDOWS:
         layers = list(range(window[0], window[1] + 1))
-        for version, pair in (("middle", english), ("answer", [old, new])):
+        for version, pair in ((MIDDLE, english), (ANSWERS[0], whole), (ANSWERS[1], [old, new])):
             real = run(window, version, only_from(play.swap_edits(words, *pair, layers, clean.residuals, STRENGTH), 1))
             row["amounts apart"] = max(row["amounts apart"], amounts_apart(words, pair, real[layers[0]], clean.residuals, layers[0]))
-            if version == "middle":
-                run(window, EDITS[2], replay(without_words(words, real, [old, new])))
+            if version == MIDDLE:
+                run(window, TRIMMED, replay(without_words(words, real, sorted({*whole, old, new}))))
             if window == TWIN_WINDOW:
                 run(window, version + " twin", shuffled_replay(real, session.n_streams, seed))
     return row
@@ -152,27 +167,48 @@ def twin_test(rows, version):
     return float(d.mean()), grouped_p(d, [pair_of(r) for r in rows])
 
 
-def verdict(rows):
-    """rows: the counted questions"""
+def counted_for(rows, answer):
+    """The questions in which the middle swap and this answer swap both work somewhere."""
+    return [r for r in rows if all((gains([r], v) >= 1).any() for v in (MIDDLE, answer))]
+
+
+def one_verdict(rows, answer):
+    """The rule against one of the two answer swaps. rows: all questions that were run."""
+    rows = counted_for(rows, answer)
     if len(rows) < 12 or len({pair_of(r) for r in rows}) < 6:
         return "CANNOT BE JUDGED: too few questions in which both edits work"
-    for version in ("middle", "answer"):
+    for version in (MIDDLE, answer):
         difference, p = twin_test(rows, version)
         if not (difference > 0 and p < 0.05):
             return f"CANNOT BE JUDGED: the {version} swap does not beat its twin at layers 31 to 34"
     deep = {v: depth(gains(rows, v)) for v in EDITS}
-    difference, p, _ = later(rows, deep["answer"] - deep["middle"])
+    difference, p, _ = later(rows, deep[answer] - deep[MIDDLE])
     if not (difference > 0 and p < 0.05):
         return "FAILED"
-    trimmed, p_trimmed, _ = later(rows, deep["answer"] - deep[EDITS[2]])
-    empty = np.mean((gains(rows, EDITS[2]) < 1).all(1)) > 0.5
+    trimmed, p_trimmed, _ = later(rows, deep[answer] - deep[TRIMMED])
+    with_depth = [r for r, d in zip(rows, deep[TRIMMED]) if not np.isnan(d)]
+    enough = len(with_depth) >= 12 and len({pair_of(r) for r in with_depth}) >= 6
+    empty = np.mean((gains(rows, TRIMMED) < 1).all(1)) > 0.5
     lines = {"at least 2 layers, p < 0.01": difference >= 2 and p < 0.01,
-             "earlier in two thirds of the questions": np.mean(deep["answer"] > deep["middle"]) >= 2 / 3,
-             "also without the answer part": trimmed >= 2 and p_trimmed < 0.05 and not empty}
+             "earlier in two thirds of the questions": np.mean(deep[answer] > deep[MIDDLE]) >= 2 / 3,
+             "also without the answer part": trimmed >= 2 and p_trimmed < 0.05 and enough and not empty}
     if all(lines.values()):
         return "REPLICATES"
     return "PARTLY; missed: " + ", ".join(k for k, ok in lines.items() if not ok) + (
         "\n  say: the early effect may be a push on the answer" if empty else "")
+
+
+def verdict(rows):
+    """Both answer swaps together, naming what each one says."""
+    each = {answer: one_verdict(rows, answer) for answer in ANSWERS}
+    kinds = [v.split(":")[0].split(";")[0] for v in each.values()]
+    if "FAILED" in kinds:
+        together = "FAILED"
+    elif len(set(kinds)) == 1:
+        together = kinds[0]
+    else:
+        together = "PARTLY"
+    return together + "".join(f"\n    against {answer}: {v}" for answer, v in each.items())
 
 
 def summary(rows, total):
@@ -180,34 +216,50 @@ def summary(rows, total):
         print(f"{len(rows)} of {total} questions done; nothing is shown before the run is complete")
         return
     used = [r for r in rows if "runs" in r]
-    counted = [r for r in used if all((gains([r], v) >= 1).any() for v in EDITS[:2])]
-    print(f"{len(used)} questions run, {len(counted)} counted, {len({pair_of(r) for r in counted})} word pairs")
-    if not counted:
-        print("RULE: " + verdict(counted))
-        return
+    for r in rows:
+        if "skipped" in r:
+            print(f"{r['id']} skipped: {r['skipped']}")
+    print(f"{len(used)} questions run")
+    for answer in ANSWERS:
+        counted = counted_for(used, answer)
+        if counted:
+            print(f"\n=== AGAINST {answer.upper()}: {len(counted)} questions counted, {len({pair_of(r) for r in counted})} word pairs")
+            answer_table(counted, answer)
+            rest = [r for r in counted if r["english"] not in OFTEN]
+            if rest and len(rest) < len(counted):
+                print(f"without the {len(counted) - len(rest)} {' / '.join(OFTEN)} questions (no verdict):")
+                differences(rest, answer)
+    print("\nRULE: " + verdict(used))
+
+
+def answer_table(counted, answer):
+    shown = (MIDDLE, answer, TRIMMED)
     print(f"\n{'mean G at layers':<30}" + "".join(f"{f'{a}-{b}':>9}" for a, b in WINDOWS) + "    depth")
-    for v in EDITS:
+    for v in shown:
         g = gains(counted, v)
         print(f"{v:<30}" + "".join(f"{x:>+9.2f}" for x in g.mean(0)) + f"{np.nanmean(depth(g)):>9.1f}")
     print("length of the change as a share of h, and G for each hundredth of it")
-    for v in EDITS:
+    for v in shown:
         share = np.array([[r["runs"][f"{a}-{b} {v}"]["share of h"] for a, b in WINDOWS] for r in counted])
         print(f"{v:<30}" + "".join(f"{x:>9.1%}" for x in share.mean(0)))
         print(f"{'':<30}" + "".join(f"{x:>+9.2f}" for x in gains(counted, v).mean(0) / share.mean(0) / 100))
-    print("new answer on top: " + "; ".join(f"{v} " + " ".join(str(sum(r["runs"][f"{a}-{b} {v}"]["new on top"] for r in counted)) for a, b in WINDOWS) for v in EDITS))
-    for version in ("middle", "answer"):
+    print("new answer on top: " + "; ".join(f"{v} " + " ".join(str(sum(r["runs"][f"{a}-{b} {v}"]["new on top"] for r in counted)) for a, b in WINDOWS) for v in shown))
+    for version in (MIDDLE, answer):
         print(f"{version} beyond its twin at 31 to 34: {{:+.2f}}, p {{:.4f}}".format(*twin_test(counted, version)))
+    differences(counted, answer)
+
+
+def differences(counted, answer):
     deep = {v: depth(gains(counted, v)) for v in EDITS}
-    for v in (EDITS[0], EDITS[2]):
-        difference, p, (low, high) = later(counted, deep["answer"] - deep[v])
+    for v in (MIDDLE, TRIMMED):
+        difference, p, (low, high) = later(counted, deep[answer] - deep[v])
         print(f"answer deeper than {v}: {difference:+.1f} layers ({low:+.1f} to {high:+.1f}), {difference / 40:.0%} of the depth, "
-              f"p {p:.4f}, in {np.sum(deep['answer'] > deep[v])} of {len(counted)}")
-    print("RULE: " + verdict(counted))
+              f"p {p:.4f}, in {np.sum(deep[answer] > deep[v])} of {len(counted)}")
 
 
 def smoke_report(row):
     apart = max(abs(row["clean"][k] - row["saved clean"][k]) for k in ("log p new", "log p old"))
-    lengths = max(abs(row["runs"][f"31-34 {v} twin"]["length"] / row["runs"][f"31-34 {v}"]["length"] - 1) for v in ("middle", "answer"))
+    lengths = max(abs(row["runs"][f"31-34 {v} twin"]["length"] / row["runs"][f"31-34 {v}"]["length"] - 1) for v in (MIDDLE, *ANSWERS))
     checks = {"normal run as saved": apart < 0.01, "amounts exchanged": row["amounts apart"] < 1e-3,
               "twins as long": lengths < 1e-3, "first token untouched": row["first token"] == 0}
     print(f"answer tokens {row['answer tokens']}, normal run apart {apart:.4f}, amounts apart {row['amounts apart']:.1e}")

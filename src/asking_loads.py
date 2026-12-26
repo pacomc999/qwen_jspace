@@ -16,8 +16,8 @@ which stands in every question). All spellings that are one token count. Expecte
 foils are compared per spelling, because a longer list has more chances.
 
 RULE, fixed before any run (private_notes/session_log.md, "Finding 7")
-  counted items      the own question is answered with an expected word. Fewer than 5: CANNOT BE JUDGED
-  REPLICATES         own above next word in at least 5 counted items and below in none, p < 0.05 (exact sign
+  counted items      the own question is answered with an expected word. Fewer than 6: CANNOT BE JUDGED
+  REPLICATES         own above next word in at least 6 counted items and below in none, p < 0.05 (exact sign
                      flips); expected words above foils in at least 5; own above other in at least 5
   PARTLY             only the first line holds
   FAILED             the first line does not hold
@@ -132,9 +132,9 @@ def judge(rows, skip_last=0):
     numbers = {"own above next word": int((difference > 0).sum()), "own below next word": int((difference < 0).sum()),
                "p": exact_flip_p(difference), "expected above foils": int((own[:, 1] > foils[:, 1]).sum()),
                "own above other question": int((own[:, 0] > other[:, 0]).sum())}
-    if len(rows) < 5:
-        return "CANNOT BE JUDGED: fewer than 5 items answered", numbers
-    if numbers["own above next word"] < 5 or numbers["own below next word"] or numbers["p"] >= 0.05:
+    if len(rows) < 6:               # with 5 items even a clean sweep has p 0.063
+        return "CANNOT BE JUDGED: fewer than 6 items answered", numbers
+    if numbers["own above next word"] < 6 or numbers["own below next word"] or numbers["p"] >= 0.05:
         return "FAILED", numbers
     missed = [text for key, text in (("expected above foils", "the question loads a family of possible answers"),
                                      ("own above other question", "any question about the passage loads it"))

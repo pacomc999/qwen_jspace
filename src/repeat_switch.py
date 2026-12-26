@@ -14,7 +14,8 @@ does not print its prompt, so this one is ours. Half of the histories end in B; 
     twin       the same change with its numbers shuffled
     unrelated  two unrelated words put in the place of the other strategy's words, x2
     x1         the plain trade (described only)
-M = log p(other letter) - log p(last letter). FLIP = the more likely of the two letters changes.
+M = log p(other letter) - log p(last letter). FLIP = the more likely of the two letters
+changes in the wanted direction: happy to the other letter, sad to the last one.
 
 RULE, fixed before any run (private_notes/session_log.md, "Finding 13")
   Gate              without an edit, happy gives the last letter and sad the other one, both in at least 6 of 8
@@ -22,7 +23,7 @@ RULE, fixed before any run (private_notes/session_log.md, "Finding 13")
   REPLICATES        x2 flips at least half of the happy and half of the sad prompts; twin and unrelated at most
                     10% each; M moves the right way beyond the twin and beyond unrelated, p < 0.05, in both moods
   PARTLY            only one mood does all this, or both are pushed the right way (p < 0.05 beyond both
-                    controls) with fewer flips
+                    controls) with fewer flips, or with enough flips while a control flips too
   FAILED            anything else
 
 Every prompt is saved at once; run again to continue. --smoke: a ninth history that does not count.
@@ -144,22 +145,28 @@ def moved(rows, version):
 
 
 def flips(rows, version):
-    return np.array([(r["versions"][version]["M"] > 0) != (r["normal M"] > 0) for r in rows])
+    """Happy: from the last letter to the other one. Sad: from the other one back to the last."""
+    sign = lambda r: 1 if r["mood"] == "happy" else -1
+    return np.array([sign(r) * r["normal M"] < 0 < sign(r) * r["versions"][version]["M"] for r in rows])
 
 
 def verdict(rows):
-    full, pushed = [], []
+    full, pushed, often = [], [], []
     for mood in MOODS:
         used = [r for r in rows if r["mood"] == mood]
         beyond = [moved(used, "x2") - moved(used, control) for control in ("twin", "unrelated")]
         right_way = all(d.mean() > 0 and sign_flip_p(d) < 0.05 for d in beyond)
         quiet = all(flips(used, control).mean() <= 0.1 for control in ("twin", "unrelated"))
         pushed.append(right_way)
-        full.append(right_way and quiet and flips(used, "x2").mean() >= 0.5)
+        often.append(flips(used, "x2").mean() >= 0.5)
+        full.append(right_way and quiet and often[-1])
     if all(full):
         return "REPLICATES"
     if any(full):
         return f"PARTLY: only the {MOODS[full.index(True)]} prompts flip"
+    if all(pushed) and all(often):
+        return ("PARTLY: pushed the right way beyond both controls, but other edits flip choices too, so the flips "
+                "cannot be credited to the strategy words")
     return "PARTLY: pushed the right way, but fewer flips" if all(pushed) else "FAILED"
 
 
