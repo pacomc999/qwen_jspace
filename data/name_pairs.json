@@ -5,52 +5,6 @@
    "kind": "place",
    "names": [
     {
-     "name": "Sri Lanka",
-     "question": "Fact: The language most people speak in the country where the city of Kandy lies is",
-     "answer": "Sinhala"
-    },
-    {
-     "name": "Costa Rica",
-     "question": "Fact: The language most people speak in the country where the city of Limón lies is",
-     "answer": "Spanish"
-    }
-   ],
-   "relatives": [
-    "Sinhal",
-    "Spain",
-    "Spaniard"
-   ],
-   "titles": [
-    "Kandy",
-    "Limón",
-    "Limon"
-   ]
-  },
-  {
-   "kind": "place",
-   "names": [
-    {
-     "name": "Saudi Arabia",
-     "question": "Fact: The capital of the country where the city of Mecca lies is",
-     "answer": "Riyadh"
-    },
-    {
-     "name": "Burkina Faso",
-     "question": "Fact: The capital of the country where the city of Bobo-Dioulasso lies is",
-     "answer": "Ouagadougou"
-    }
-   ],
-   "relatives": [],
-   "titles": [
-    "Mecca",
-    "Bobo-Dioulasso",
-    "Bobo"
-   ]
-  },
-  {
-   "kind": "place",
-   "names": [
-    {
      "name": "Buenos Aires",
      "question": "Fact: The city where the football club Boca Juniors plays is the capital of",
      "answer": "Argentina"
@@ -164,59 +118,6 @@
    "kind": "person",
    "names": [
     {
-     "name": "Frida Kahlo",
-     "question": "Fact: The native language of the painter who was married to Diego Rivera was",
-     "answer": "Spanish"
-    },
-    {
-     "name": "Vermeer",
-     "question": "Fact: The native language of the painter of Girl with a Pearl Earring was",
-     "answer": "Dutch"
-    }
-   ],
-   "relatives": [
-    "Holland",
-    "Netherland",
-    "Spain",
-    "Spaniard"
-   ],
-   "titles": [
-    "Diego Rivera",
-    "Rivera",
-    "Diego",
-    "Pearl Earring",
-    "Earring"
-   ]
-  },
-  {
-   "kind": "person",
-   "names": [
-    {
-     "name": "Tolstoy",
-     "question": "Fact: The native language of the author of War and Peace was",
-     "answer": "Russian"
-    },
-    {
-     "name": "Cervantes",
-     "question": "Fact: The native language of the author of Don Quixote was",
-     "answer": "Spanish"
-    }
-   ],
-   "relatives": [
-    "Russia",
-    "Spain",
-    "Spaniard"
-   ],
-   "titles": [
-    "War and Peace",
-    "Don Quixote",
-    "Quixote"
-   ]
-  },
-  {
-   "kind": "person",
-   "names": [
-    {
      "name": "Schopenhauer",
      "question": "Fact: The native language of the author of The World as Will and Representation was",
      "answer": "German"
@@ -239,53 +140,147 @@
    ]
   },
   {
-   "kind": "person",
+   "kind": "place",
    "names": [
     {
-     "name": "Mahatma Gandhi",
-     "question": "Fact: The man who led the Salt March in 1930 was born in the country of",
-     "answer": "India"
+     "name": "Reykjavik",
+     "question": "Fact: The city where Reagan and Gorbachev met in 1986 is the capital of",
+     "answer": "Iceland"
     },
     {
-     "name": "Che Guevara",
-     "question": "Fact: The doctor who fought beside Fidel Castro was born in the country of",
-     "answer": "Argentina"
+     "name": "Brasilia",
+     "question": "Fact: The city that Oscar Niemeyer and Lúcio Costa planned is the capital of",
+     "answer": "Brazil"
     }
    ],
    "relatives": [
-    "Argentin"
+    "Iceland",
+    "Brazil"
    ],
    "titles": [
-    "Salt March",
-    "1930",
-    "Fidel Castro",
-    "Castro",
-    "Fidel"
+    "Reagan",
+    "Gorbachev",
+    "1986",
+    "Niemeyer",
+    "Costa"
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Neuschwanstein",
+     "question": "Fact: The fairy tale castle that King Ludwig II built stands in the country of",
+     "answer": "Germany"
+    },
+    {
+     "name": "Alhambra",
+     "question": "Fact: The Moorish palace above the city of Granada stands in the country of",
+     "answer": "Spain"
+    }
+   ],
+   "relatives": [
+    "German",
+    "Spanish"
+   ],
+   "titles": [
+    "Ludwig",
+    "Granada"
    ]
   },
   {
    "kind": "person",
    "names": [
     {
-     "name": "Pythagoras",
-     "question": "Fact: The ancient thinker behind the theorem about right triangles was born in the country of",
-     "answer": "Greece"
+     "name": "Magellan",
+     "question": "Fact: The leader of the first voyage around the world was born in the country of",
+     "answer": "Portugal"
     },
     {
-     "name": "Confucius",
-     "question": "Fact: The ancient thinker behind the Analects was born in the country of",
-     "answer": "China"
+     "name": "Amundsen",
+     "question": "Fact: The leader of the first expedition to reach the South Pole was born in the country of",
+     "answer": "Norway"
     }
    ],
    "relatives": [
-    "Chinese",
-    "Greek"
+    "Portug",
+    "Norweg"
    ],
    "titles": [
-    "Analects",
-    "theorem",
-    "triangles",
-    "triangle"
+    "first voyage",
+    "South Pole"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Copernicus",
+     "question": "Fact: The astronomer who wrote On the Revolutions of the Heavenly Spheres was born in the country of",
+     "answer": "Poland"
+    },
+    {
+     "name": "Galileo",
+     "question": "Fact: The astronomer who first saw four moons of Jupiter was born in the country of",
+     "answer": "Italy"
+    }
+   ],
+   "relatives": [
+    "Polish",
+    "Pole",
+    "Itali"
+   ],
+   "titles": [
+    "Revolutions",
+    "Heavenly",
+    "Jupiter"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Rachmaninoff",
+     "question": "Fact: The composer of the piano piece called Prelude in C sharp minor and of The Isle of the Dead was born in the country of",
+     "answer": "Russia"
+    },
+    {
+     "name": "Debussy",
+     "question": "Fact: The composer of Clair de Lune was born in the country of",
+     "answer": "France"
+    }
+   ],
+   "relatives": [
+    "Russia",
+    "French"
+   ],
+   "titles": [
+    "Isle of the Dead",
+    "Clair de Lune",
+    "Prelude"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Miyazaki",
+     "question": "Fact: The director of the film Spirited Away was born in the country of",
+     "answer": "Japan"
+    },
+    {
+     "name": "Almodóvar",
+     "question": "Fact: The director of the film All About My Mother was born in the country of",
+     "answer": "Spain"
+    }
+   ],
+   "relatives": [
+    "Japan",
+    "Spanish"
+   ],
+   "titles": [
+    "Spirited Away",
+    "All About My Mother"
    ]
   }
  ]

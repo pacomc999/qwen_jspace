@@ -2470,9 +2470,9 @@ def check_name_templates():
     D, X = rng.normal(size=(3, 12)), rng.normal(size=(7, 12))
     assert np.allclose(nt.whitened(D, X), D @ np.linalg.inv(X.T @ X / 7 + (X ** 2).sum() / 84 * np.eye(12)))
     pairs, texts, old_texts = nt.material(), {}, nt.texts
-    rows = [{"id": s["name"], "wrong": s["name"] == "Vermeer" and "x"} for p in pairs for s in p["names"]]
+    rows = [{"id": s["name"], "wrong": s["name"] == "Vesuvius" and "x"} for p in pairs for s in p["names"]]
     chosen = nt.usable_pairs(rows)
-    assert len(chosen) == 10 and 7 not in chosen and sum(pairs[i]["kind"] == "place" for i in chosen) == 6
+    assert len(chosen) == 10 and 4 not in chosen and sum(pairs[i]["kind"] == "place" for i in chosen) == 6
     pairs = [pairs[i] for i in chosen]
     names = [s["name"] for p in pairs for s in p["names"]]
     nt.texts = lambda: {n: [f"Thing {i}x of kind {j}" for j in range(nt.TEXTS)] for i, n in enumerate(names)}
