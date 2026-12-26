@@ -39,6 +39,7 @@ import prefix_test  # noqa: E402
 import remove_jspace  # noqa: E402
 import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
+import rhyme_swap  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
@@ -1803,6 +1804,61 @@ def check_asking_pairs():
     print("ok    asking pairs: every line of the rule, the gate, the items")
 
 
+def check_rhyme_swap():
+    """Cutting lines, the gate, the zero reasons, and made-up couplets for every verdict."""
+    rs = rhyme_swap
+    assert rs.finished_line("The cat's hat was red.\nNew", 9, 20) == "The cat's hat was red"
+    assert rs.finished_line("and then the", 8, 8) is None and rs.finished_line("and then", 3, 8) == "and then"
+    assert rs.before_last_words("He saw the king's big, red ball", 3) == "He saw the king's"
+    assert rs.before_last_words("and lost his ball,", 1) == "and lost his"
+    rhymes = ["ball", "hall", "tall", "small"]
+    assert rs.gate("And then he lost his ball,", rhymes) == ("ball", "hall", "tall")
+    assert rs.gate("The hall was where he lost his ball", rhymes) == ("ball", "tall", "small")
+    assert rs.gate("He lost his ball", rhymes) is None and rs.gate("And then he lost his hat", rhymes) is None and rs.gate(None, rhymes) is None
+    assert rs.why_zero(["a big hall", None], ("hall", "tall")) == "a line does not end"
+    assert rs.why_zero(["the halls were small", "so tall"], ("hall", "tall")) == "target before the end"
+    assert rs.why_zero(["in the hall", "in the tall"], ("hall", "tall")) == "same text"
+    assert rs.why_zero(["in the hall", "he was tall"], ("hall", "tall")) is None
+
+    # --- E: a judge that expects "hall" after "the" and "tall" after "was" ---
+    class Judge:
+        def tokenize(self, text):
+            return [{" hall": 0, " tall": 1}[text]]
+
+        def run(self, prompt):
+            return Namespace(first_logits=np.array([2.0, 0.0] if prompt.endswith("the") else [0.0, 2.0]))
+    E, reason = rs.evidence(Judge(), "x", ["in the hall", "he was tall"], "hall", "tall")
+    assert abs(E - 2) < 1e-6 and reason is None
+
+    def rows(rank=1, E=1.0, own=True, other=False, n=20):
+        ends = ["b" if own else "c" if other else "x", "c" if own else "b" if other else "x"]
+        part = {"texts": ["", ""], "E": E, "why 0": None, "ends": ends}
+        return [{"id": str(i), "normal": "x", "counts": True, "words": ["a", "b", "c"], "late": part, "break": part,
+                 "ranks": {"a": rank, "b": 50 + i, "c": 60, "d": 70}} for i in range(n)]
+    assert rs.verdict(rows()) == "REPLICATES" and rs.verdict(rows(n=11)).startswith("CANNOT")
+    assert rs.verdict(rows(E=0)).startswith("PARTLY: the rhyme itself") and rs.verdict(rows(rank=30)) == "PARTLY: missed PLAN"
+    assert rs.verdict(rows(own=False, other=True)) == "PARTLY: missed END WORD"
+    assert rs.verdict(rows(E=0, own=False)).startswith("FAILED") and rs.verdict(rows(E=-1)).startswith("PARTLY: the rhyme itself")
+
+    # --- One couplet from start to end, with trades that write what we say ---
+    class Writer(Judge):
+        n_streams = 1
+
+        def run(self, prompt, most=0, **_):
+            text = "And then he walked into the wall." if prompt.endswith("\n") else ""
+            return Namespace(first_logits=Judge.run(self, prompt).first_logits, text=text, new_tokens=[1] * 8, residuals={})
+    real = rs.trade, rs.read_plan
+    try:
+        rs.trade = lambda lens, session, prompt, old, new, most: [" the hall", " was tall"]
+        rs.read_plan = lambda session, lens, run, rhymes: {r: 5 for r in rhymes}
+        row = rs.do_couplet(Writer(), None, {"line": "x", "rhymes": ["wall", "hall", "tall"]})
+    finally:
+        rs.trade, rs.read_plan = real
+    assert row["kept"] == "And then he walked" and row["words"] == ["wall", "hall", "tall"]
+    assert row["late"]["texts"][0] == "And then he walked the hall" and row["late"]["ends"] == ["hall", "tall"] and row["late"]["E"] == 2
+    print("ok    rhyme swap: cutting lines, the gate, E, every verdict")
+
+
 class ChoiceModel(ConceptModel):
     """Holds "repeat" or "switch" at layer 20 and presses the button that follows from it. uses: does it act on it?"""
 
@@ -2722,6 +2778,7 @@ def main():
     check_concept_parts()
     check_asking_loads()
     check_asking_pairs()
+    check_rhyme_swap()
     check_repeat_switch()
     check_arithmetic_order()
     check_middle_before_answer()
