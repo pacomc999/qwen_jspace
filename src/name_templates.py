@@ -22,8 +22,8 @@ RULE, fixed before the texts (private_notes/session_log.md, "53, words of severa
   PARTLY (the most it can give): the new answer is on top with templates in at least 30% of the 20 swaps, with TWIN in at most
            5%, and more often than with first pieces (exact sign flips over the 10 pairs, p < 0.05).  FAILED: else.
   A hit: the top next word starts the new answer AND the written text begins with it (" it" alone is not Italy).
-Beside it: McNemar over the 20 swaps, the sizes of the changes, and how often the name's first piece is the next word after
-a text. If that is under half, "the texts bring the topic, not clearly the name".
+Beside it: McNemar over the 20 swaps, the sizes of the changes, and how often Qwen goes on with the name after a text: its first
+piece or a fixed opener ("Mount" Vesuvius, "Arthur" Schopenhauer; list in data/name_pairs.json, fixed before the run). If that is under half, "the texts bring the topic, not clearly the name".
 """
 
 import argparse
@@ -115,16 +115,21 @@ def read(session, trials, pairs):
     """The last token's state of every text: one file per name, [texts, layers, width]"""
     folder().mkdir(parents=True, exist_ok=True)
     all_texts = texts()
-    for name in (s["name"] for p in pairs for s in p["names"]):
+    for side in (s for p in pairs for s in p["names"]):
+        name = side["name"]
         if name in trials.done:
             continue
-        states, ranks, first = [], [], session.tokenize(" " + name)[0]
+        states, ranks, tops, first = [], [], [], session.tokenize(" " + name)[0]
+        # an opener may itself be cut into pieces: its first piece counts
+        openers = {first} | {session.tokenize(" " + o)[0] for o in side["openers"]}
         for text in all_texts[name]:
             run = session.run(text)
             ranks.append(int(rank(run.first_logits, first)))
+            tops.append(int(np.argmax(run.first_logits)))
             states.append(np.stack([run.residuals[l][-1] for l in LAYERS]))
         np.save(folder() / f"{name}.npy", np.stack(states).astype(np.float32))
-        trials.add({"id": name, "texts": len(states), "ranks of the first piece": ranks})
+        trials.add({"id": name, "texts": len(states), "ranks of the first piece": ranks,
+                    "next words": [session.piece(t) for t in tops], "goes on with the name": [t in openers for t in tops]})
         print(f"{name} read")
 
 
@@ -220,8 +225,8 @@ def summary(gate, rows, texts_read=(), total=20):
         return
     print(f"held out texts point to their own name: {gate['among all']:.0%} among all 20, {gate['over the partner']:.0%} against the partner")
     if texts_read:
-        on_top = np.mean([x == 1 for r in texts_read for x in r["ranks of the first piece"]])
-        print(f"the name's first piece is the next word after {on_top:.0%} of the texts"
+        on_top = np.mean([x for r in texts_read for x in r["goes on with the name"]])
+        print(f"Qwen goes on with the name after {on_top:.0%} of the texts"
               + ("" if on_top >= 0.5 else ": the texts bring the topic, not clearly the name"))
     if not gate_passes(gate):
         print("RULE: CANNOT BE JUDGED: the templates do not recognise their names")

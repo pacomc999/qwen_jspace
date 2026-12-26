@@ -7,12 +7,14 @@
     {
      "name": "Buenos Aires",
      "question": "Fact: The city where the football club Boca Juniors plays is the capital of",
-     "answer": "Argentina"
+     "answer": "Argentina",
+     "openers": []
     },
     {
      "name": "Kuala Lumpur",
      "question": "Fact: The city where the Petronas Towers stand is the capital of",
-     "answer": "Malaysia"
+     "answer": "Malaysia",
+     "openers": []
     }
    ],
    "relatives": [
@@ -31,12 +33,14 @@
     {
      "name": "Phnom Penh",
      "question": "Fact: The city where the Tuol Sleng prison stands is the capital of",
-     "answer": "Cambodia"
+     "answer": "Cambodia",
+     "openers": []
     },
     {
      "name": "Montevideo",
      "question": "Fact: The city where the first football World Cup final was played is the capital of",
-     "answer": "Uruguay"
+     "answer": "Uruguay",
+     "openers": []
     }
    ],
    "relatives": [
@@ -53,12 +57,14 @@
     {
      "name": "Machu Picchu",
      "question": "Fact: The Inca city that Hiram Bingham made famous in 1911 lies in the country of",
-     "answer": "Peru"
+     "answer": "Peru",
+     "openers": []
     },
     {
      "name": "Angkor Wat",
      "question": "Fact: The largest Khmer temple in the world lies in the country of",
-     "answer": "Cambodia"
+     "answer": "Cambodia",
+     "openers": []
     }
    ],
    "relatives": [
@@ -67,7 +73,9 @@
    "titles": [
     "Hiram Bingham",
     "Bingham",
-    "1911"
+    "1911",
+    "Inca",
+    "Incas"
    ]
   },
   {
@@ -76,12 +84,16 @@
     {
      "name": "Taj Mahal",
      "question": "Fact: The white marble tomb that Shah Jahan built for his wife stands in the country of",
-     "answer": "India"
+     "answer": "India",
+     "openers": [
+      "the"
+     ]
     },
     {
      "name": "Chichen Itza",
      "question": "Fact: The Maya city with the pyramid of Kukulkan stands in the country of",
-     "answer": "Mexico"
+     "answer": "Mexico",
+     "openers": []
     }
    ],
    "relatives": [
@@ -89,7 +101,8 @@
    ],
    "titles": [
     "Shah Jahan",
-    "Kukulkan"
+    "Kukulkan",
+    "Maya"
    ]
   },
   {
@@ -98,12 +111,20 @@
     {
      "name": "Kilimanjaro",
      "question": "Fact: The highest mountain of Africa stands in the country of",
-     "answer": "Tanzania"
+     "answer": "Tanzania",
+     "openers": [
+      "Mount",
+      "Mt"
+     ]
     },
     {
      "name": "Vesuvius",
      "question": "Fact: The volcano that buried Pompeii stands in the country of",
-     "answer": "Italy"
+     "answer": "Italy",
+     "openers": [
+      "Mount",
+      "Mt"
+     ]
     }
    ],
    "relatives": [
@@ -120,12 +141,18 @@
     {
      "name": "Schopenhauer",
      "question": "Fact: The native language of the author of The World as Will and Representation was",
-     "answer": "German"
+     "answer": "German",
+     "openers": [
+      "Arthur"
+     ]
     },
     {
      "name": "Strindberg",
      "question": "Fact: The native language of the author of Miss Julie and The Red Room was",
-     "answer": "Swedish"
+     "answer": "Swedish",
+     "openers": [
+      "August"
+     ]
     }
    ],
    "relatives": [
@@ -140,71 +167,29 @@
    ]
   },
   {
-   "kind": "place",
-   "names": [
-    {
-     "name": "Reykjavik",
-     "question": "Fact: The city where Reagan and Gorbachev met in 1986 is the capital of",
-     "answer": "Iceland"
-    },
-    {
-     "name": "Brasilia",
-     "question": "Fact: The city that Oscar Niemeyer and Lúcio Costa planned is the capital of",
-     "answer": "Brazil"
-    }
-   ],
-   "relatives": [
-    "Iceland",
-    "Brazil"
-   ],
-   "titles": [
-    "Reagan",
-    "Gorbachev",
-    "1986",
-    "Niemeyer",
-    "Costa"
-   ]
-  },
-  {
-   "kind": "place",
-   "names": [
-    {
-     "name": "Neuschwanstein",
-     "question": "Fact: The fairy tale castle that King Ludwig II built stands in the country of",
-     "answer": "Germany"
-    },
-    {
-     "name": "Alhambra",
-     "question": "Fact: The Moorish palace above the city of Granada stands in the country of",
-     "answer": "Spain"
-    }
-   ],
-   "relatives": [
-    "German",
-    "Spanish"
-   ],
-   "titles": [
-    "Ludwig",
-    "Granada"
-   ]
-  },
-  {
    "kind": "person",
    "names": [
     {
      "name": "Magellan",
      "question": "Fact: The leader of the first voyage around the world was born in the country of",
-     "answer": "Portugal"
+     "answer": "Portugal",
+     "openers": [
+      "Ferdinand"
+     ]
     },
     {
      "name": "Amundsen",
      "question": "Fact: The leader of the first expedition to reach the South Pole was born in the country of",
-     "answer": "Norway"
+     "answer": "Norway",
+     "openers": [
+      "Roald"
+     ]
     }
    ],
    "relatives": [
     "Portug",
-    "Norweg"
+    "Norweg",
+    "Norge"
    ],
    "titles": [
     "first voyage",
@@ -215,63 +200,20 @@
    "kind": "person",
    "names": [
     {
-     "name": "Copernicus",
-     "question": "Fact: The astronomer who wrote On the Revolutions of the Heavenly Spheres was born in the country of",
-     "answer": "Poland"
-    },
-    {
-     "name": "Galileo",
-     "question": "Fact: The astronomer who first saw four moons of Jupiter was born in the country of",
-     "answer": "Italy"
-    }
-   ],
-   "relatives": [
-    "Polish",
-    "Pole",
-    "Itali"
-   ],
-   "titles": [
-    "Revolutions",
-    "Heavenly",
-    "Jupiter"
-   ]
-  },
-  {
-   "kind": "person",
-   "names": [
-    {
-     "name": "Rachmaninoff",
-     "question": "Fact: The composer of the piano piece called Prelude in C sharp minor and of The Isle of the Dead was born in the country of",
-     "answer": "Russia"
-    },
-    {
-     "name": "Debussy",
-     "question": "Fact: The composer of Clair de Lune was born in the country of",
-     "answer": "France"
-    }
-   ],
-   "relatives": [
-    "Russia",
-    "French"
-   ],
-   "titles": [
-    "Isle of the Dead",
-    "Clair de Lune",
-    "Prelude"
-   ]
-  },
-  {
-   "kind": "person",
-   "names": [
-    {
      "name": "Miyazaki",
      "question": "Fact: The director of the film Spirited Away was born in the country of",
-     "answer": "Japan"
+     "answer": "Japan",
+     "openers": [
+      "Hayao"
+     ]
     },
     {
      "name": "Almodóvar",
      "question": "Fact: The director of the film All About My Mother was born in the country of",
-     "answer": "Spain"
+     "answer": "Spain",
+     "openers": [
+      "Pedro"
+     ]
     }
    ],
    "relatives": [
@@ -281,6 +223,146 @@
    "titles": [
     "Spirited Away",
     "All About My Mother"
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Brasilia",
+     "question": "Fact: The city that Oscar Niemeyer and Lúcio Costa planned is the capital of",
+     "answer": "Brazil",
+     "openers": [
+      "Brasília"
+     ]
+    },
+    {
+     "name": "Astana",
+     "question": "Fact: The city with the Bayterek tower is the capital of",
+     "answer": "Kazakhstan",
+     "openers": []
+    }
+   ],
+   "relatives": [
+    "Brazil",
+    "Kazakh"
+   ],
+   "titles": [
+    "Niemeyer",
+    "Costa",
+    "Bayterek"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Caravaggio",
+     "question": "Fact: The native language of the painter of The Calling of Saint Matthew was",
+     "answer": "Italian",
+     "openers": []
+    },
+    {
+     "name": "Vermeer",
+     "question": "Fact: The native language of the painter of Girl with a Pearl Earring was",
+     "answer": "Dutch",
+     "openers": []
+    }
+   ],
+   "relatives": [
+    "Italy",
+    "Netherland",
+    "Holland"
+   ],
+   "titles": [
+    "Saint Matthew",
+    "Matthew",
+    "Pearl Earring",
+    "Earring"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Garibaldi",
+     "question": "Fact: The general who led the Expedition of the Thousand is the national hero of",
+     "answer": "Italy",
+     "openers": [
+      "Giuseppe"
+     ]
+    },
+    {
+     "name": "Atatürk",
+     "question": "Fact: The general who defended Gallipoli and moved the capital to Ankara is the national hero of",
+     "answer": "Turkey",
+     "openers": [
+      "Mustafa",
+      "Kemal"
+     ]
+    }
+   ],
+   "relatives": [
+    "Italian",
+    "Turk"
+   ],
+   "titles": [
+    "Expedition",
+    "Thousand",
+    "Gallipoli",
+    "Ankara"
+   ]
+  },
+  {
+   "kind": "person",
+   "names": [
+    {
+     "name": "Boccaccio",
+     "question": "Fact: The native language of the author of the Decameron was",
+     "answer": "Italian",
+     "openers": []
+    },
+    {
+     "name": "Cervantes",
+     "question": "Fact: The native language of the author of Don Quixote was",
+     "answer": "Spanish",
+     "openers": []
+    }
+   ],
+   "relatives": [
+    "Italy",
+    "Spain",
+    "Spaniard"
+   ],
+   "titles": [
+    "Decameron",
+    "Don Quixote",
+    "Quixote"
+   ]
+  },
+  {
+   "kind": "place",
+   "names": [
+    {
+     "name": "Neuschwanstein",
+     "question": "Fact: The fairy tale castle that King Ludwig II built stands in the country of",
+     "answer": "Germany",
+     "openers": []
+    },
+    {
+     "name": "Alhambra",
+     "question": "Fact: The Moorish palace above the city of Granada stands in the country of",
+     "answer": "Spain",
+     "openers": []
+    }
+   ],
+   "relatives": [
+    "German",
+    "Spanish"
+   ],
+   "titles": [
+    "Ludwig",
+    "Granada"
    ]
   }
  ]
