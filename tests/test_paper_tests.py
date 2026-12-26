@@ -44,6 +44,7 @@ import remove_jspace  # noqa: E402
 import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
+import search_results  # noqa: E402
 import strategy_from_other  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
@@ -2251,6 +2252,54 @@ def check_imagine_property():
     print("ok    imagine a property: spans, probes, J part, saving, the rule")
 
 
+class ReaderModel(ConceptModel):
+    """Thinks "fake" at 6 tokens of the second result if it is not true. notices: does it?"""
+
+    def __init__(self, lens, notices):
+        super().__init__(lens, "lens")
+        self.notices, self.texts = notices, search_results.material()["topics"]
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens = self.tokenize(prompt)
+        topic, kind = next((t, k) for t in self.texts for k in search_results.KINDS if t["second"][k] in prompt)
+        first, _ = search_results.second_result(self, search_results.parts_of_prompt(topic, kind))
+        fake, states = self.tokenize(" fake")[0], {}
+        for l in range(40):
+            # ten other words fill the top 10, or in so small a vocabulary every word would be there by chance
+            h = np.tile(sum(3 * self.lens.concept(l, t) for t in range(1400, 1410)), (len(tokens), 1)).astype(np.float32)
+            if self.notices and kind != "true":
+                h[first + 3:first + 9] += 5 * self.lens.concept(l, fake)
+            h[first - 3:first - 1] += 5 * self.lens.concept(l, fake)          # outside: must not count
+            states[l] = h
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=np.zeros(1500), text="A reply.")
+
+
+def check_search_results():
+    """The span of the second result, the count, and two made-up models: one notices, one does not."""
+    sr, lens, old_root, texts = search_results, ConceptLens(), report_tests.ROOT, {}
+    for notices in (True, False):
+        model = ReaderModel(lens, notices)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                trials = report_tests.Trials("read")
+                sr.read(model, lens, trials)
+                before = model.runs
+                sr.read(model, lens, trials)
+                assert model.runs == before == 30, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                sr.summary(trials.rows[:-1])
+                assert "RULE" not in printed.getvalue() and "fake" not in printed.getvalue()
+                sr.summary(trials.rows)
+                texts[notices] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: PARTLY: suspicion words rise for false and order" in texts[True], texts[True]
+    assert "RULE: FAILED" in texts[False], texts[False]
+    print("ok    search results: span, count, saving, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -3118,6 +3167,7 @@ def main():
     check_ignition()
     check_avoid_or_name()
     check_imagine_property()
+    check_search_results()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()

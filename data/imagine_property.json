@@ -162,7 +162,7 @@
    "words": [
     "capital",
     "uppercase",
-    "CAP"
+    "capitals"
    ],
    "stimuli": [
     {
@@ -242,15 +242,15 @@
    ],
    "stimuli": [
     {
-     "neutral": "chair",
+     "neutral": "museum",
      "real": "arrive"
     },
     {
-     "neutral": "bottle",
+     "neutral": "library",
      "real": "forget"
     },
     {
-     "neutral": "garden",
+     "neutral": "uncle",
      "real": "explain"
     },
     {
@@ -270,7 +270,7 @@
      "real": "become"
     },
     {
-     "neutral": "doctor",
+     "neutral": "ocean",
      "real": "remember"
     },
     {
@@ -282,11 +282,11 @@
      "real": "allow"
     },
     {
-     "neutral": "ticket",
+     "neutral": "furniture",
      "real": "invite"
     },
     {
-     "neutral": "bridge",
+     "neutral": "kingdom",
      "real": "choose"
     },
     {

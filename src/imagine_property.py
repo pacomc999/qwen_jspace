@@ -11,7 +11,8 @@ really has it. Four readings of each, at the stimulus tokens, layers 15 to 36:
     MENTION  "The word Python came up earlier today. Read the following code."       REAL  neutral words, real twin
 LENS value: mean amount of the property words' lens directions. PROBE value: amount along the mean difference REAL minus
 NEUTRAL of the other 15 stimuli, after its J part (25 words) was taken out. Both are differences to the same stimulus
-under NEUTRAL, divided by the spread of NEUTRAL over the stimuli, per layer; then the mean over the layers.
+under NEUTRAL, divided by the spread of all 16 NEUTRAL states along the same direction, per layer; then the mean over
+the layers.
 
 RULE, fixed before the stimuli (private_notes/session_log.md, "Finding 8")
   PROBE WORKS  REAL at least 3, p < 0.01 (only such categories are judged; under 3 of them: CANNOT BE JUDGED)
@@ -103,7 +104,8 @@ def without_each(means):
 def z_values(means, directions):
     """[readings, stimuli]: how far each reading lies from NEUTRAL. directions: [layers, stimuli, width]"""
     values = np.einsum("rslw,lsw->rsl", means, directions, optimize=True).astype(np.float64)
-    spread = values[0].std(0, ddof=1)
+    # every stimulus has its own direction: the spread of all neutral states along that one direction
+    spread = np.einsum("tlw,lsw->tsl", means[0], directions, optimize=True).astype(np.float64).std(0, ddof=1)
     return ((values - values[0]) / spread).mean(-1)
 
 
