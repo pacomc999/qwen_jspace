@@ -17,7 +17,7 @@ STEP 1  normal runs of all items. An item is usable if the model's top next word
         answer and the written text agrees with it (one is the beginning of the other). We also note at which layer the English and the foreign answer first enter the lens's
         10 top words (last prompt word). Then it is decided which items count: those with a partner of
         the same kind (month for month), or all if fewer than 15 of those are usable
-STEP 2  the swaps: layers 15 to 36, double strength, prompt only, never the first token. Versions:
+STEP 2  the swaps: layers 15 to 36, double strength (or --strength 1), prompt only, never the first token. Versions:
     real                           English answer word against the partner's English word
     shuffled                       its shuffled twin
     unrelated                      swapped to an English word that has nothing to do with the item
@@ -210,7 +210,7 @@ def overlap(words, layers, src, dst, old, new):
     return round(float(np.median(cosines)), 4)
 
 
-def swap_item(session, lens, item, layers, pool):
+def swap_item(session, lens, item, layers, pool, scale):
     """All versions of one item."""
     old, new = (answer_starts(session, item[k]) for k in ("answer", "new answer"))
     prompt, clean = run_to_answer(session, item["prompt"], NEW_WORDS)
@@ -231,7 +231,7 @@ def swap_item(session, lens, item, layers, pool):
                           "predicted push": predicted_push(push, changes[name])}
 
     def swap(a, b):
-        return only_from(play.swap_edits(words, a, b, layers, clean.residuals, SCALE), 1)
+        return only_from(play.swap_edits(words, a, b, layers, clean.residuals, scale), 1)
 
     run("real", swap(src, dst))
     run("shuffled", shuffled_replay(changes["real"], session.n_streams, seed))
@@ -296,7 +296,7 @@ def paper_example(session, lens, layers):
 
 def run_all(session, lens, args, trials):
     layers = [l for l in lens.layers if BAND[0] <= l <= BAND[1]]
-    trials.check_settings({"model": args.model, "layers": layers, "scale": SCALE, "new words": NEW_WORDS,
+    trials.check_settings({"model": args.model, "layers": layers, "scale": args.strength, "new words": NEW_WORDS,
                            "limit": args.limit, "n_ctx": args.n_ctx, "repack": False})
     if PAPER["name"] not in trials.done:
         trials.add(paper_example(session, lens, layers))
@@ -313,7 +313,7 @@ def run_all(session, lens, args, trials):
         if item["name"] not in choice["names"] or f"swap {item['name']}" in trials.done:
             continue
         start = time.time()
-        row = swap_item(session, lens, item, layers, pool)
+        row = swap_item(session, lens, item, layers, pool, args.strength)
         row["seconds"] = round(time.time() - start, 1)
         trials.add(row)
         print(f"{item['name']:<28} {item['english']} -> {item['new english']}: beyond twin {gain([row])[0]:+.1f}, "
@@ -453,6 +453,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", choices=["qwen4"], default="qwen4")
+    parser.add_argument("--strength", type=int, choices=[1, 2], default=SCALE,
+                        help="1 trades the amounts of the two words, 2 moves twice as far (needs a --tag if not 2)")
     parser.add_argument("--limit", type=int, help="only this many items (a quick try, needs --tag)")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     parser.add_argument("--tag", default="", help="extra name for the results file")
@@ -460,6 +462,8 @@ def main():
     args = parser.parse_args()
     if args.limit and not args.tag:
         parser.error("--limit needs its own --tag: the choice of items is written to the file")
+    if args.strength != SCALE and not args.tag:
+        parser.error("another strength needs its own --tag: the rule was fixed for double strength")
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     trials = Trials(f"english_words_{args.model}" + (f"_{args.tag}" if args.tag else ""))
     if not args.summary:

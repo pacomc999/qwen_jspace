@@ -1437,7 +1437,7 @@ def check_english_words():
     with tempfile.TemporaryDirectory() as folder:
         report_tests.ROOT = Path(folder)
         try:
-            args = Namespace(model="qwen4", limit=None, n_ctx=128)
+            args = Namespace(model="qwen4", limit=None, n_ctx=128, strength=2)
             model = ForeignModel(lens, set())
             for name, n_wrong in (("many", 3), ("few", None)):
                 same = [i["name"] for i in model.items if i["same kind"]]
