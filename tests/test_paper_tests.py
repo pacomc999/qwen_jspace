@@ -41,6 +41,7 @@ import remove_jspace  # noqa: E402
 import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
+import strategy_from_other  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
 import tiny_push  # noqa: E402
@@ -1951,26 +1952,39 @@ def check_rhyme_swap():
 
 
 class ChoiceModel(ConceptModel):
-    """Holds "repeat" or "switch" at layer 20 and presses the button that follows from it. uses: does it act on it?"""
+    """Holds "repeat" or "switch" at layer 20 and presses the button that follows from it. uses: does it act on it?
 
-    def __init__(self, lens, uses=True):
+    uses="mood": it acts on a mark of the mood that lies across all the word directions instead.
+    """
+
+    def __init__(self, lens, uses=True, pull=8):
         super().__init__(lens, "lens")
+        self.pull = pull                    # its fixed leaning; under 8 the other prompt's word alone can turn it
         self.uses, self.back = uses, {l: np.linalg.pinv(lens.J(l)) for l in range(40)}
 
     def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
         self.runs += 1
-        tokens, last = self.tokenize(prompt), re.search(r"so far: (.*?)\. The", prompt)[1][-1]
+        tokens, last = self.tokenize(prompt), re.search(r"so far: ([AB, ]+)\.", prompt)[1][-1]
         words = {w: self.lens.unembed[self.tokenize(w)[0]] for w in repeat_switch.STAY + repeat_switch.MOVE}
         stay, move = (sum(words[w] for w in group) for group in (repeat_switch.STAY, repeat_switch.MOVE))
         holds = stay if "happy" in prompt else move
         states = {l: np.tile(self.back[l] @ (4 * holds), (len(tokens), 1)).astype(np.float32) for l in range(40)}
+        if self.uses == "mood":
+            mark = np.random.default_rng(3).normal(size=256)
+            known = np.stack([self.lens.concept(20, self.tokenize(w)[0]) for w in
+                              repeat_switch.STAY + repeat_switch.MOVE + strategy_from_other.UNRELATED], axis=1)
+            mark = (mark - known @ np.linalg.pinv(known) @ mark).astype(np.float32)
+            mood = -1 if "happy" in prompt else 1
+            states[20][1:] += mood * mark / np.linalg.norm(mark)
         clean = {l: h.copy() for l, h in states.items()}
         for layer, edit in (edits or {}).items():
             states[layer] = np.asarray(edit(states[layer], np.arange(len(tokens))))
             assert np.allclose(states[layer][0], clean[layer][0]), "the first token must never be edited"
         used = (states if self.uses else clean)[20][-1]
         press_other = float((move - stay) @ self.lens.J(20) @ used)
-        press_other += -8 if "happy" in prompt else 8      # losing the word alone must not turn the choice
+        press_other += -self.pull if "happy" in prompt else self.pull      # losing the word alone must not turn the choice
+        if self.uses == "mood":
+            press_other = 10 * float(states[20][-1] @ mark / np.linalg.norm(mark))
         scores = np.full(1500, -20, np.float32)
         letters = {x: self.tokenize(x)[0] for x in "AB"}
         scores[letters["B" if last == "A" else "A"]], scores[letters[last]] = press_other / 2, -press_other / 2
@@ -2010,6 +2024,36 @@ def check_repeat_switch():
     assert "RULE: REPLICATES" in texts[True], texts[True]
     assert "RULE: FAILED" in texts[False], texts[False]
     print("ok    repeat or switch: histories, the gate, exact trade, saving, the rule")
+
+
+def check_strategy_from_other():
+    """The other prompt's amounts: a model that uses the words, one that decides elsewhere, one that uses another mark."""
+    so, lens, old_root, texts = strategy_from_other, ConceptLens(), report_tests.ROOT, {}
+    assert so.matching([1, 2, 3], [1, 5, 3]) and not so.matching([1, 2], [1, 2]) and not so.matching([1, 2], [1, 2, 3])
+    for uses in (True, False, "mood"):
+        model = ChoiceModel(lens, uses, pull=4)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                quick, trials = report_tests.Trials("smoke"), report_tests.Trials("full")
+                so.run_all(model, lens, quick, True)
+                assert so.smoke_report(quick.rows), printed.getvalue()
+                so.run_all(model, lens, trials)
+                before = model.runs
+                so.run_all(model, lens, trials)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                if uses:
+                    so.summary(trials.rows[:-1])
+                    assert "RULE" not in printed.getvalue() and "beyond" not in printed.getvalue()
+                so.summary(trials.rows)
+                texts[uses] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: REPLICATES" in texts[True] and "finding 13: partly" in texts[True], texts[True]
+    assert "RULE: CANNOT BE JUDGED" in texts[False], texts[False]
+    assert "RULE: FAILED" in texts["mood"] and "happy 8 of 8, sad 8 of 8" in texts["mood"], texts["mood"]
+    print("ok    strategy from the other prompt: matching, the ceiling, goals, equal lengths, the rule")
 
 
 def check_arithmetic_order():
@@ -2875,6 +2919,7 @@ def main():
     check_asking_pairs()
     check_rhyme_swap()
     check_repeat_switch()
+    check_strategy_from_other()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
