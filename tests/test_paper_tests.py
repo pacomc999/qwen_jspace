@@ -1927,6 +1927,10 @@ def check_rhyme_swap():
     assert rs.verdict(rows(own=False, other=True)) == "PARTLY: missed END WORD"
     assert rs.verdict(rows(E=0, own=False)).startswith("FAILED") and rs.verdict(rows(E=-1)).endswith("do not follow")
 
+    # --- Set 2: rare words at the end of a list must not make PLAN easier ---
+    long = {"words": ["a"], "ranks": {**dict(zip("bcdefg", [10, 20, 30, 40, 50, 60])), "a": 35, **dict(zip("hijklm", [9000] * 6))}}
+    assert np.isclose(np.exp(rs.middle_rhyme(long, 6)), 35) and np.exp(rs.middle_rhyme(long, None)) > 50
+
     # --- One couplet from start to end, with trades that write what we say ---
     class Writer(Judge):
         n_streams = 1

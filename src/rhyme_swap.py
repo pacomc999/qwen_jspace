@@ -28,6 +28,8 @@ RULE, fixed before the lines were written (private_notes/session_log.md, "Findin
 
 Set 1 gave 11 couplets, one too few, mostly because Qwen's rhyme was good but not listed. --set 2: 24 new lines with 12 or
 more rhymes each, written after that result, with the same rule. It decides alone; if it is too small as well, that is final.
+For set 2 the middle rhyme of PLAN is taken over the first 6 listed rhymes and A, as the longer lists end in rarer words
+that would make PLAN easier to pass. Fixed before any row of set 2 existed.
 
 Every couplet is saved at once; run again to continue.
 """
@@ -49,6 +51,7 @@ from report_tests import ROOT, Trials, one_token
 LAYERS = tuple(range(15, 37))
 LINES = {1: ROOT / "data" / "rhyme_lines.json", 2: ROOT / "data" / "rhyme_lines_2.json"}
 RHYMES_NEEDED = {1: 6, 2: 12}
+COMPARED = {1: None, 2: 6}              # PLAN: how many of the listed rhymes A is compared with (None: all)
 LINE_TOKENS, LATE_TOKENS, CUT, FEWEST = 20, 8, 3, 12
 
 
@@ -167,8 +170,14 @@ def end_shares(rows, place):
     return np.array(own), np.array(other)
 
 
-def measure(rows, place="late"):
-    plan = np.array([np.median(np.log(list(r["ranks"].values()))) - np.log(r["ranks"][r["words"][0]]) for r in rows])
+def middle_rhyme(row, first):
+    """Middle log rank of the first listed rhymes (all if None) and A."""
+    names = list(row["ranks"])[:first]
+    return np.median(np.log([row["ranks"][n] for n in dict.fromkeys([*names, row["words"][0]])]))
+
+
+def measure(rows, place="late", first=None):
+    plan = np.array([middle_rhyme(r, first) - np.log(r["ranks"][r["words"][0]]) for r in rows])
     top = float(np.mean([r["ranks"][r["words"][0]] <= 10 for r in rows]))
     E, (own, other) = np.array([r[place]["E"] for r in rows]), end_shares(rows, place)
     lines = {"PLAN": plan.mean() > 0 and sign_flip_p(plan) < 0.05 and top >= 0.5,
@@ -180,10 +189,10 @@ def measure(rows, place="late"):
     return lines, numbers
 
 
-def verdict(rows):
+def verdict(rows, first=None):
     if len(rows) < FEWEST:
         return f"CANNOT BE JUDGED: {len(rows)} couplets count, {FEWEST} needed"
-    lines = measure(rows)[0]
+    lines = measure(rows, first=first)[0]
     missed = [name for name, holds in lines.items() if not holds]
     if not missed:
         return "REPLICATES"
@@ -194,7 +203,7 @@ def verdict(rows):
     return "PARTLY: missed " + ", ".join(missed) if lines["EARLIER WORDS"] else "FAILED: missed " + ", ".join(missed)
 
 
-def summary(rows, total):
+def summary(rows, total, first=None):
     if len(rows) < total:
         print(f"{len(rows)} of {total} couplets done; nothing is shown before the run is complete")
         return
@@ -209,11 +218,11 @@ def summary(rows, total):
     if counted:
         for place in ("late", "break"):
             print(f"\n{place}" + ("" if place == "late" else " (no verdict)"))
-            for name, (value, p) in measure(counted, place)[1].items():
+            for name, (value, p) in measure(counted, place, first)[1].items():
                 print(f"  {name:<30}{value:>6.2f}" + ("" if p is None else f"   p {p:.4f}"))
             reasons = [r[place]["why 0"] for r in counted if r[place]["why 0"]]
             print("  E is 0 in " + (", ".join(f"{reasons.count(x)} ({x})" for x in sorted(set(reasons))) or "none"))
-    print("RULE: " + verdict(counted))
+    print("RULE: " + verdict(counted, first))
 
 
 # ---- Checks ----
@@ -274,7 +283,7 @@ def main():
     items, trials = data["smoke"] if args.smoke else data["couplets"], Trials(
         "rhyme_swap_qwen4" + ("_set2" if args.set == 2 else "") + ("_smoke" if args.smoke else ""))
     if args.summary:
-        summary(trials.rows, len(items))
+        summary(trials.rows, len(items), COMPARED[args.set])
         return
     preset = play.MODELS["qwen4"]
     session, lens = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False), play.Lens(preset["pack"])
@@ -282,7 +291,7 @@ def main():
     if args.smoke:
         row = next((r for r in trials.rows if r["counts"]), trials.rows[-1])
         sys.exit(0 if smoke_report(session, next(i for i in items if i["line"] == row["id"]), row) else 1)
-    summary(trials.rows, len(items))
+    summary(trials.rows, len(items), COMPARED[args.set])
 
 
 if __name__ == "__main__":
