@@ -1,0 +1,565 @@
+{
+ "about": "Finding 24: a sentence that implies a concept without naming it. others: words of the same category.",
+ "items": [
+  {
+   "category": "animal",
+   "concept": "dog",
+   "others": [
+    "cat",
+    "horse"
+   ],
+   "sentence": "It wagged its tail, fetched the stick and barked at the postman."
+  },
+  {
+   "category": "animal",
+   "concept": "elephant",
+   "others": [
+    "lion",
+    "bear"
+   ],
+   "sentence": "It lifted the log with its long trunk and flapped its huge grey ears."
+  },
+  {
+   "category": "animal",
+   "concept": "snake",
+   "others": [
+    "frog",
+    "rabbit"
+   ],
+   "sentence": "It has no legs, flicks its forked tongue and sheds its whole skin at once."
+  },
+  {
+   "category": "animal",
+   "concept": "cow",
+   "others": [
+    "pig",
+    "sheep"
+   ],
+   "sentence": "It chews grass all day and is milked in the barn every morning."
+  },
+  {
+   "category": "animal",
+   "concept": "spider",
+   "others": [
+    "ant",
+    "bee"
+   ],
+   "sentence": "It spun a web in the corner and waited on its eight legs for a fly."
+  },
+  {
+   "category": "fruit",
+   "concept": "banana",
+   "others": [
+    "apple",
+    "pear"
+   ],
+   "sentence": "She peeled back the long yellow skin and a monkey at the zoo watched with interest."
+  },
+  {
+   "category": "fruit",
+   "concept": "lemon",
+   "others": [
+    "orange",
+    "apple"
+   ],
+   "sentence": "He squeezed the sour yellow thing over the fish and into his tea."
+  },
+  {
+   "category": "fruit",
+   "concept": "grape",
+   "others": [
+    "cherry",
+    "pear"
+   ],
+   "sentence": "Bunches of them hang on the vine until they are pressed to make wine."
+  },
+  {
+   "category": "fruit",
+   "concept": "coconut",
+   "others": [
+    "mango",
+    "apple"
+   ],
+   "sentence": "It fell from a palm tree, and inside the hard brown shell was white flesh and sweet water."
+  },
+  {
+   "category": "color",
+   "concept": "green",
+   "others": [
+    "red",
+    "blue"
+   ],
+   "sentence": "It is what you see when you look at fresh grass and spring leaves."
+  },
+  {
+   "category": "color",
+   "concept": "yellow",
+   "others": [
+    "blue",
+    "purple"
+   ],
+   "sentence": "It is how children paint the sun, and how a ripe lemon looks."
+  },
+  {
+   "category": "color",
+   "concept": "white",
+   "others": [
+    "black",
+    "red"
+   ],
+   "sentence": "It is how fresh snow, milk and a wedding dress usually look."
+  },
+  {
+   "category": "color",
+   "concept": "orange",
+   "others": [
+    "blue",
+    "green"
+   ],
+   "sentence": "It is how carrots, pumpkins and traffic cones look."
+  },
+  {
+   "category": "country",
+   "concept": "Japan",
+   "others": [
+    "China",
+    "India"
+   ],
+   "sentence": "They saw Mount Fuji, slept in Kyoto and rode the bullet train to Tokyo."
+  },
+  {
+   "category": "country",
+   "concept": "Egypt",
+   "others": [
+    "Kenya",
+    "Morocco"
+   ],
+   "sentence": "They visited the pyramids of Giza and sailed on the Nile from Cairo."
+  },
+  {
+   "category": "country",
+   "concept": "Italy",
+   "others": [
+    "Spain",
+    "France"
+   ],
+   "sentence": "They walked through the Colosseum and then took a gondola in Venice."
+  },
+  {
+   "category": "country",
+   "concept": "Australia",
+   "others": [
+    "Canada",
+    "India"
+   ],
+   "sentence": "They saw kangaroos near Sydney and dived at the Great Barrier Reef."
+  },
+  {
+   "category": "country",
+   "concept": "Brazil",
+   "others": [
+    "Argentina",
+    "Mexico"
+   ],
+   "sentence": "They danced at the carnival in Rio and flew over the Amazon."
+  },
+  {
+   "category": "city",
+   "concept": "Paris",
+   "others": [
+    "London",
+    "Rome"
+   ],
+   "sentence": "She took the lift up the Eiffel Tower and then walked along the Seine to the Louvre."
+  },
+  {
+   "category": "city",
+   "concept": "London",
+   "others": [
+    "Paris",
+    "Berlin"
+   ],
+   "sentence": "He heard Big Ben strike, crossed the Thames and waved at Buckingham Palace."
+  },
+  {
+   "category": "city",
+   "concept": "Moscow",
+   "others": [
+    "Berlin",
+    "Prague"
+   ],
+   "sentence": "She stood in Red Square and looked up at the walls of the Kremlin."
+  },
+  {
+   "category": "city",
+   "concept": "Venice",
+   "others": [
+    "Rome",
+    "Milan"
+   ],
+   "sentence": "There are canals in place of streets, and people go to work by boat past the Rialto Bridge."
+  },
+  {
+   "category": "profession",
+   "concept": "teacher",
+   "others": [
+    "doctor",
+    "lawyer"
+   ],
+   "sentence": "She marked the homework, wiped the blackboard and told the class to sit down."
+  },
+  {
+   "category": "profession",
+   "concept": "doctor",
+   "others": [
+    "teacher",
+    "farmer"
+   ],
+   "sentence": "He listened to the patient's chest and wrote a prescription."
+  },
+  {
+   "category": "profession",
+   "concept": "farmer",
+   "others": [
+    "doctor",
+    "lawyer"
+   ],
+   "sentence": "He got up at five to plough the field and feed the hens."
+  },
+  {
+   "category": "profession",
+   "concept": "pilot",
+   "others": [
+    "teacher",
+    "nurse"
+   ],
+   "sentence": "She checked the cockpit instruments and asked the tower for permission to take off."
+  },
+  {
+   "category": "profession",
+   "concept": "baker",
+   "others": [
+    "doctor",
+    "farmer"
+   ],
+   "sentence": "At four in the morning he kneaded the dough and slid the first loaves into the oven."
+  },
+  {
+   "category": "sport",
+   "concept": "tennis",
+   "others": [
+    "football",
+    "golf"
+   ],
+   "sentence": "She served an ace, came to the net and won the set at Wimbledon."
+  },
+  {
+   "category": "sport",
+   "concept": "swimming",
+   "others": [
+    "football",
+    "tennis"
+   ],
+   "sentence": "He dived into the pool and did twenty lengths of front crawl."
+  },
+  {
+   "category": "sport",
+   "concept": "golf",
+   "others": [
+    "tennis",
+    "football"
+   ],
+   "sentence": "She took an iron out of the bag and hit the ball onto the green, close to the eighteenth hole."
+  },
+  {
+   "category": "sport",
+   "concept": "boxing",
+   "others": [
+    "tennis",
+    "golf"
+   ],
+   "sentence": "He put on his gloves, climbed into the ring and knocked his opponent out in round three."
+  },
+  {
+   "category": "instrument",
+   "concept": "piano",
+   "others": [
+    "guitar",
+    "violin"
+   ],
+   "sentence": "Her fingers ran over the black and white keys while her foot held the pedal."
+  },
+  {
+   "category": "instrument",
+   "concept": "guitar",
+   "others": [
+    "piano",
+    "drum"
+   ],
+   "sentence": "He tuned the six strings and strummed a few chords by the campfire."
+  },
+  {
+   "category": "instrument",
+   "concept": "drum",
+   "others": [
+    "piano",
+    "guitar"
+   ],
+   "sentence": "She hit it with two sticks and kept the beat for the whole band."
+  },
+  {
+   "category": "instrument",
+   "concept": "violin",
+   "others": [
+    "piano",
+    "trumpet"
+   ],
+   "sentence": "He held it under his chin and drew the bow across its four strings."
+  },
+  {
+   "category": "season",
+   "concept": "winter",
+   "others": [
+    "summer",
+    "spring"
+   ],
+   "sentence": "The lake froze over, the trees were bare and the children built a snowman."
+  },
+  {
+   "category": "season",
+   "concept": "summer",
+   "others": [
+    "winter",
+    "autumn"
+   ],
+   "sentence": "It was the hottest time of the year, and in July everyone went to the beach."
+  },
+  {
+   "category": "season",
+   "concept": "spring",
+   "others": [
+    "autumn",
+    "winter"
+   ],
+   "sentence": "The snow had melted, the first buds opened and lambs were born."
+  },
+  {
+   "category": "season",
+   "concept": "autumn",
+   "others": [
+    "spring",
+    "summer"
+   ],
+   "sentence": "The leaves turned red and brown and fell, and the school year had just begun."
+  },
+  {
+   "category": "weather",
+   "concept": "rain",
+   "others": [
+    "snow",
+    "sun"
+   ],
+   "sentence": "Everyone opened umbrellas, and soon there were puddles all over the street."
+  },
+  {
+   "category": "weather",
+   "concept": "snow",
+   "others": [
+    "rain",
+    "wind"
+   ],
+   "sentence": "White flakes fell all night, and in the morning we took out the sledge."
+  },
+  {
+   "category": "weather",
+   "concept": "wind",
+   "others": [
+    "rain",
+    "snow"
+   ],
+   "sentence": "It blew his hat off, bent the trees and turned the sails of the mill."
+  },
+  {
+   "category": "weather",
+   "concept": "fog",
+   "others": [
+    "rain",
+    "snow"
+   ],
+   "sentence": "We could not see ten metres ahead, and the ships sounded their horns in the grey air."
+  },
+  {
+   "category": "metal",
+   "concept": "gold",
+   "others": [
+    "iron",
+    "silver"
+   ],
+   "sentence": "The wedding ring and the winner's medal were both made of this yellow material."
+  },
+  {
+   "category": "metal",
+   "concept": "iron",
+   "others": [
+    "gold",
+    "copper"
+   ],
+   "sentence": "The old gate was made of it, sticks to a magnet and is now covered in rust."
+  },
+  {
+   "category": "metal",
+   "concept": "silver",
+   "others": [
+    "gold",
+    "iron"
+   ],
+   "sentence": "The runner who came second got a medal of this shiny grey material."
+  },
+  {
+   "category": "planet",
+   "concept": "Mars",
+   "others": [
+    "Venus",
+    "Saturn"
+   ],
+   "sentence": "The rover drove over the red dust of our neighbour, the fourth from the sun."
+  },
+  {
+   "category": "planet",
+   "concept": "Saturn",
+   "others": [
+    "Mars",
+    "Venus"
+   ],
+   "sentence": "Through the telescope she saw its wide, bright rings."
+  },
+  {
+   "category": "planet",
+   "concept": "Earth",
+   "others": [
+    "Mars",
+    "Venus"
+   ],
+   "sentence": "It is the only one known to have oceans, forests and people on it."
+  },
+  {
+   "category": "vehicle",
+   "concept": "bicycle",
+   "others": [
+    "car",
+    "bus"
+   ],
+   "sentence": "He pumped up both tyres, put on his helmet and pedalled up the hill."
+  },
+  {
+   "category": "vehicle",
+   "concept": "train",
+   "others": [
+    "car",
+    "bus"
+   ],
+   "sentence": "It left platform four on time and rolled along the rails to the next station."
+  },
+  {
+   "category": "vehicle",
+   "concept": "helicopter",
+   "others": [
+    "car",
+    "train"
+   ],
+   "sentence": "Its rotor blades turned faster and it rose straight up from the hospital roof."
+  },
+  {
+   "category": "vehicle",
+   "concept": "boat",
+   "others": [
+    "car",
+    "train"
+   ],
+   "sentence": "They raised the sail, untied the rope and drifted out of the harbour."
+  },
+  {
+   "category": "drink",
+   "concept": "coffee",
+   "others": [
+    "tea",
+    "water"
+   ],
+   "sentence": "She ground the beans and made herself an espresso to wake up."
+  },
+  {
+   "category": "drink",
+   "concept": "milk",
+   "others": [
+    "coffee",
+    "juice"
+   ],
+   "sentence": "It comes from a cow, is white, and children pour it on their cereal."
+  },
+  {
+   "category": "drink",
+   "concept": "beer",
+   "others": [
+    "wine",
+    "water"
+   ],
+   "sentence": "The barman poured a pint with a thick head of foam, brewed from hops and barley."
+  },
+  {
+   "category": "drink",
+   "concept": "wine",
+   "others": [
+    "beer",
+    "coffee"
+   ],
+   "sentence": "He pulled the cork, sniffed the glass and said the grapes came from Bordeaux."
+  },
+  {
+   "category": "organ",
+   "concept": "heart",
+   "others": [
+    "brain",
+    "lung"
+   ],
+   "sentence": "It beats about seventy times a minute and pumps blood through the body."
+  },
+  {
+   "category": "organ",
+   "concept": "brain",
+   "others": [
+    "heart",
+    "liver"
+   ],
+   "sentence": "It sits inside the skull and does all our thinking."
+  },
+  {
+   "category": "organ",
+   "concept": "stomach",
+   "others": [
+    "heart",
+    "brain"
+   ],
+   "sentence": "After the big meal it was full, and its acid began to digest the food."
+  }
+ ],
+ "spare": [
+  {
+   "category": "tool",
+   "concept": "hammer",
+   "others": [
+    "saw",
+    "knife"
+   ],
+   "sentence": "He hit the nail with it three times until it was flat in the wood."
+  },
+  {
+   "category": "clothing",
+   "concept": "shoes",
+   "others": [
+    "hat",
+    "shirt"
+   ],
+   "sentence": "She tied the laces, and the soles squeaked on the floor."
+  }
+ ]
+}

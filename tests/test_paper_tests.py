@@ -22,6 +22,7 @@ import arithmetic_order  # noqa: E402
 import asked_or_not  # noqa: E402
 import asking_loads  # noqa: E402
 import asking_pairs  # noqa: E402
+import avoid_or_name  # noqa: E402
 import concept_parts  # noqa: E402
 import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
@@ -2123,6 +2124,70 @@ def check_ignition():
     print("ok    ignition: where to mix, widths, the middle, the onset, saving, the rule")
 
 
+class AvoidModel(ConceptModel):
+    """Knows the concept at layers 15 to 36. way: "paper" (avoids it by the early word), "deaf" (early changes nothing),
+    "dead" (no edit changes anything)."""
+
+    def __init__(self, lens, way):
+        super().__init__(lens, "lens")
+        self.way = way
+        self.by_sentence = {i["sentence"]: i for smoke in (True, False) for i in avoid_or_name.material(smoke)}
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        item = next(i for s, i in self.by_sentence.items() if s in prompt)
+        tokens, concept = self.tokenize(prompt), self.tokenize(" " + item["concept"])[0]
+        noise = np.random.default_rng(len(tokens)).normal(size=(len(tokens), 256)).astype(np.float32) * 0.02
+        states, left = {}, {}
+        for layer in range(40):
+            states[layer] = (noise + (4 * self.lens.concept(layer, concept) if 15 <= layer < 37 else 0)).astype(np.float32)
+            after = np.asarray((edits or {}).get(layer, lambda h, p: h)(states[layer], np.arange(len(tokens))))
+            assert np.allclose(after[0], states[layer][0]), "the first token must never be edited"
+            left[layer] = float(after[-1] @ self.lens.concept(layer, concept)) / 4
+        early, late = (np.mean([left[l] for l in layers]) for layers in avoid_or_name.RANGES.values())
+        if self.way == "dead":
+            early = late = 1
+        if self.way == "deaf":
+            early = 1
+        avoid = "NOT describing" in prompt
+        scores = np.full(1500, -30, np.float32)
+        scores[concept] = (-3 + 4 * (1 - early) if avoid else 4 - 0.5 * (1 - early)) - 2 * (1 - late)
+        scores[self.tokenize(" " + item["others"][0])[0]] = 0
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=scores, text="")
+
+
+def check_avoid_or_name():
+    """Sentences, the control word, and three made-up models: as in the paper, deaf to the early word, deaf to all."""
+    an, lens, old_root, texts = avoid_or_name, ConceptLens(), report_tests.ROOT, {}
+    items = an.material()
+    counts = [sum(i["category"] == c for i in items) for c in {i["category"] for i in items}]
+    assert len(items) == 60 and len(counts) >= 12 and max(counts) <= 5 and len({i["concept"].lower() for i in items}) == 60
+    assert an.other_word({"others": ["cat", "horse"]}, {"avoid": {"answer": "Cat"}}) == "horse"
+    assert an.other_word({"others": ["cat", "horse"]}, {"avoid": {"answer": "Lion"}}) == "cat"
+    for way in ("paper", "deaf", "dead"):
+        model = AvoidModel(lens, way)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                quick, trials = report_tests.Trials("smoke"), report_tests.Trials("full")
+                an.run_all(model, lens, quick, True)
+                assert an.smoke_report(quick.rows), printed.getvalue()
+                an.run_all(model, lens, trials)
+                before = model.runs
+                an.run_all(model, lens, trials)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                an.summary(trials.rows[:-1])
+                assert "RULE" not in printed.getvalue() and "mean p" not in printed.getvalue()
+                an.summary(trials.rows)
+                texts[way] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: REPLICATES" in texts["paper"], texts["paper"]
+    assert "RULE: FAILED" in texts["deaf"] and "RULE: CANNOT BE JUDGED" in texts["dead"], (texts["deaf"], texts["dead"])
+    print("ok    avoid or name: sentences, gate, removal, equal control, saving, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -2988,6 +3053,7 @@ def main():
     check_repeat_switch()
     check_strategy_from_other()
     check_ignition()
+    check_avoid_or_name()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
