@@ -25,7 +25,8 @@ Worked out against each answer swap by itself:
   PARTLY             the middle step is earlier (p < 0.05), but another line is missed
                      (the line without the answer part needs 12 questions and 6 pairs with a depth)
   FAILED             anything else
-Together: REPLICATES if both replicate, FAILED if one failed, CANNOT BE JUDGED if both cannot, else PARTLY.
+Together, in this order: CANNOT BE JUDGED if the whole word swap cannot be judged; FAILED if either one failed;
+REPLICATES if both replicate; else PARTLY.
 A swap can only exchange what is there: an early answer swap is small because the answer is not there yet.
 So say "the middle step is there and can be used earlier than the answer", never "the model stops using it".
 
@@ -202,12 +203,13 @@ def verdict(rows):
     """Both answer swaps together, naming what each one says."""
     each = {answer: one_verdict(rows, answer) for answer in ANSWERS}
     kinds = [v.split(":")[0].split(";")[0] for v in each.values()]
-    if "FAILED" in kinds:
+    if kinds[0] == "CANNOT BE JUDGED":          # never rest on the word pieces alone
+        together = "CANNOT BE JUDGED"
+        each[ANSWERS[1]] += "\n      (says only that the middle step acts before the spelling)"
+    elif "FAILED" in kinds:
         together = "FAILED"
-    elif len(set(kinds)) == 1:
-        together = kinds[0]
     else:
-        together = "PARTLY"
+        together = "REPLICATES" if set(kinds) == {"REPLICATES"} else "PARTLY"
     return together + "".join(f"\n    against {answer}: {v}" for answer, v in each.items())
 
 

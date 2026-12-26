@@ -1908,6 +1908,8 @@ def check_middle_before_answer():
     # one answer swap alone is never enough
     assert module.verdict(rows(early, early, early, pieces=late)).startswith("FAILED")
     assert module.verdict(rows(early, late, early, pieces=(0,) * 6)).startswith("PARTLY")
+    alone = module.verdict(rows(early, (0,) * 6, early, pieces=late))
+    assert alone.startswith("CANNOT") and "REPLICATES" in alone and "before the spelling" in alone
     assert "without the answer part" in module.verdict(rows(early, late, late))
     assert "may be a push on the answer" in module.verdict(rows(early, late, (0,) * 6))
     assert module.verdict(rows(early, late, early, n=11)).startswith("CANNOT")

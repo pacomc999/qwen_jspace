@@ -163,7 +163,7 @@ def verdict(rows):
     if all(full):
         return "REPLICATES"
     if any(full):
-        return f"PARTLY: only the {MOODS[full.index(True)]} prompts flip"
+        return f"PARTLY: only the {MOODS[full.index(True)]} prompts pass all lines"
     if all(pushed) and all(often):
         return ("PARTLY: pushed the right way beyond both controls, but other edits flip choices too, so the flips "
                 "cannot be credited to the strategy words")
