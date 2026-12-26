@@ -168,11 +168,11 @@ def concept_vectors(chosen):
     return {w: v.astype(np.float32) for w, v in vectors.items()}
 
 
-def cut(lens, layers, vectors):
+def cut(lens, layers, vectors, n_words=N_WORDS):
     """Cut vectors [layers, concepts, width]. Returns J part, visible part, word ids, weights."""
     words = WordSet(lens, layers, lens.unembed)
     x = words.coordinates(vectors)
-    _, ids = pursue(words, x, (vectors.astype(float) ** 2).sum(-1).reshape(-1), N_WORDS)
+    _, ids = pursue(words, x, (vectors.astype(float) ** 2).sum(-1).reshape(-1), n_words)
     weights, mix = np.zeros(ids.shape), np.zeros_like(x)
     for r, row in enumerate(ids):
         used = row >= 0

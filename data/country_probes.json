@@ -1,0 +1,172 @@
+{
+ "templates": {
+  "city": "Fact: The capital of the country where {clue} is located is",
+  "sight": "Fact: The main language of the country where {clue} can be visited is",
+  "river": "Fact: The continent of the country where {clue} can be found is"
+ },
+ "countries": {
+  "Australia": {
+   "city": "Perth",
+   "sight": "the Great Barrier Reef",
+   "river": "the Murray River"
+  },
+  "Austria": {
+   "city": "Salzburg",
+   "sight": "Schönbrunn Palace",
+   "river": "the Enns River"
+  },
+  "Belgium": {
+   "city": "Antwerp",
+   "sight": "the Atomium",
+   "river": "the Yser River"
+  },
+  "Brazil": {
+   "city": "São Paulo",
+   "sight": "the statue of Christ the Redeemer",
+   "river": "the São Francisco River"
+  },
+  "Cambodia": {
+   "city": "Siem Reap",
+   "sight": "the Bayon temple",
+   "river": "the Tonle Sap River"
+  },
+  "Canada": {
+   "city": "Vancouver",
+   "sight": "Banff National Park",
+   "river": "the Mackenzie River"
+  },
+  "China": {
+   "city": "Shenzhen",
+   "sight": "the Forbidden City",
+   "river": "the Yangtze River"
+  },
+  "Denmark": {
+   "city": "Aarhus",
+   "sight": "Tivoli Gardens",
+   "river": "the Gudenå River"
+  },
+  "Egypt": {
+   "city": "Alexandria",
+   "sight": "the Great Sphinx",
+   "river": "the Nile Delta"
+  },
+  "France": {
+   "city": "Marseille",
+   "sight": "the Eiffel Tower",
+   "river": "the Loire River"
+  },
+  "Germany": {
+   "city": "Munich",
+   "sight": "the Brandenburg Gate",
+   "river": "the Spree River"
+  },
+  "Greece": {
+   "city": "Thessaloniki",
+   "sight": "the Parthenon",
+   "river": "the Acheloos River"
+  },
+  "India": {
+   "city": "Kolkata",
+   "sight": "the Taj Mahal",
+   "river": "the Godavari River"
+  },
+  "Iran": {
+   "city": "Isfahan",
+   "sight": "Persepolis",
+   "river": "the Karun River"
+  },
+  "Italy": {
+   "city": "Milan",
+   "sight": "the Colosseum",
+   "river": "the Tiber River"
+  },
+  "Japan": {
+   "city": "Osaka",
+   "sight": "Mount Fuji",
+   "river": "the Shinano River"
+  },
+  "Jordan": {
+   "city": "Aqaba",
+   "sight": "Wadi Rum",
+   "river": "the Zarqa River"
+  },
+  "Kenya": {
+   "city": "Mombasa",
+   "sight": "Lake Nakuru",
+   "river": "the Tana River"
+  },
+  "Mexico": {
+   "city": "Monterrey",
+   "sight": "Chichen Itza",
+   "river": "the Grijalva River"
+  },
+  "Netherlands": {
+   "city": "Utrecht",
+   "sight": "the Anne Frank House",
+   "river": "the IJssel River"
+  },
+  "Norway": {
+   "city": "Bergen",
+   "sight": "the Geirangerfjord",
+   "river": "the Glomma River"
+  },
+  "Peru": {
+   "city": "Cusco",
+   "sight": "the Nazca Lines",
+   "river": "the Urubamba River"
+  },
+  "Poland": {
+   "city": "Gdansk",
+   "sight": "Wawel Castle",
+   "river": "the Vistula River"
+  },
+  "Romania": {
+   "city": "Cluj-Napoca",
+   "sight": "Peles Castle",
+   "river": "the Olt River"
+  },
+  "Russia": {
+   "city": "Saint Petersburg",
+   "sight": "the Hermitage Museum",
+   "river": "the Volga River"
+  },
+  "Scotland": {
+   "city": "Glasgow",
+   "sight": "Loch Ness",
+   "river": "the River Tay"
+  },
+  "Sweden": {
+   "city": "Malmö",
+   "sight": "the Vasa Museum",
+   "river": "the Dalälven River"
+  },
+  "Switzerland": {
+   "city": "Zurich",
+   "sight": "the Matterhorn",
+   "river": "the Aare River"
+  },
+  "Thailand": {
+   "city": "Chiang Mai",
+   "sight": "the Temple of the Emerald Buddha",
+   "river": "the Chao Phraya River"
+  },
+  "Turkey": {
+   "city": "Izmir",
+   "sight": "the Hagia Sophia",
+   "river": "the Kizilirmak River"
+  },
+  "Vietnam": {
+   "city": "Da Nang",
+   "sight": "Ha Long Bay",
+   "river": "the Perfume River"
+  },
+  "Ireland": {
+   "city": "Cork",
+   "sight": "the Cliffs of Moher",
+   "river": "the River Shannon"
+  }
+ },
+ "only for the smoke": [
+  "Ireland"
+ ]
+}

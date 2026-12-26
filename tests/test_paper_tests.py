@@ -32,6 +32,7 @@ import list_second_run  # noqa: E402
 import logit_large_set  # noqa: E402
 import many_functions  # noqa: E402
 import middle_before_answer  # noqa: E402
+import middle_step_parts  # noqa: E402
 import one_layer_swap  # noqa: E402
 import play  # noqa: E402
 import protein_lens  # noqa: E402
@@ -1736,6 +1737,90 @@ def check_concept_parts():
     print("ok    concept parts: the cut, equal lengths, the clamp, saving, the rule")
 
 
+class CountryModel(ConceptModel):
+    """Works out the country from a clue, holds it as ConceptModel does, and answers with that country's own code word."""
+
+    def __init__(self, lens, follows, clues):
+        super().__init__(lens, follows)
+        self.clues = clues                                  # {clue: country}
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens, countries = self.tokenize(prompt), sorted(set(self.clues.values()))
+        country = next(c for clue, c in self.clues.items() if clue + " " in prompt)
+        noise = np.random.default_rng(len(prompt)).normal(size=(len(tokens), 256)).astype(np.float32) * 0.02
+        states, scores = {}, np.zeros(1500, np.float32)
+        code = {c: self.tokenize(f" Code{c}")[0] for c in countries}
+        scores[code[country]] = 10
+        for layer in range(40):
+            held = self.holds(layer, self.tokenize(" " + country)[0]) if 15 <= layer < 37 else 0
+            states[layer] = (noise + held).astype(np.float32)
+            if layer in (edits or {}):
+                change = np.asarray(edits[layer](states[layer], np.arange(len(tokens)))) - states[layer]
+                assert np.abs(change[0]).max() == 0, "the first token must never be edited"
+                for c in countries:
+                    word = self.tokenize(" " + c)[0]
+                    follows = self.lens.concept(layer, word) if self.follows == "lens" else self.hidden[layer][word]
+                    scores[code[c]] += 0.1 * change[-1] @ follows
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=scores, new_tokens=[], text="", extra={})
+
+
+def check_middle_step_parts():
+    """The probes must find the country, and the rule must see which part a made-up model goes on from."""
+    ms, lens, old_root, results = middle_step_parts, ConceptLens(), report_tests.ROOT, {}
+    data = ms.probe_data()
+    names = [c for c in data["countries"] if c not in data["only for the smoke"]]
+    clues = {clue: c for c, all_clues in data["countries"].items() for clue in all_clues.values()} | {f"Town{c}": c for c in names}
+    asked = [{"id": f"q/{c}", "kind": ms.KINDS[i >= 22], "hidden": c, "prompt": f"Fact: In the country where Town{c} is located, dial",
+              "swap words": [names[(i + 1) % len(names)], names[(i + 2) % len(names)]]} for i, c in enumerate(names[:29])]
+    for row in asked:
+        row["answers"] = [f"Code{c}" for c in (row["hidden"], *row["swap words"])]
+    assert not ms.giveaways(data, [{"prompt": "x where Toulouse is located"}])
+    assert ms.giveaways(data, [{"prompt": "x where Osaka is located"}]) == [ms.probe_prompts(data, "Japan")[0][0]]
+    assert [r["id"] for r in ms.questions(asked + [{**asked[0], "kind": ms.KINDS[1], "id": "same country"}])] == [r["id"] for r in asked]
+
+    for follows in ("lens", "blind"):
+        model = CountryModel(lens, follows, clues)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                facts_file, trials = report_tests.Trials("facts"), report_tests.Trials("push")
+                ms.collect(model, data)
+                ms.split(lens, model, data, facts_file)
+                ms.push(model, lens, asked, trials)
+                before = model.runs
+                ms.collect(model, data), ms.push(model, lens, asked, trials)
+                assert model.runs == before, "a finished test must not run anything again"
+                printed.truncate(0), printed.seek(0)
+                ms.summary(trials.rows[:-1], len(asked), facts_file.rows[0])
+                assert "nothing is shown" in printed.getvalue() and "RULE" not in printed.getvalue()
+                ms.summary(trials.rows, len(asked), facts_file.rows[0])
+            finally:
+                report_tests.ROOT = old_root
+        facts = facts_file.rows[0]
+        assert facts["sum error"] < 1e-3 and facts["blind seen"] < 1e-3 and facts["lowest weight"] >= 0
+        assert np.array(facts["word ids"]).shape[-1] == 25 and max(r["lengths apart"] for r in trials.rows) < 1e-3
+        assert ms.own_country_rank(facts, trials.rows) == 1
+        results[follows] = printed.getvalue(), trials.rows
+    text, rows = results["lens"]
+    assert "RULE: REPLICATES" in text and "clamp not needed" in text, text
+    assert abs(ms.D(rows, ms.BARE).mean()) < 0.1 * ms.D(rows, "J part").mean(), text     # this model only uses the word itself
+    text, rows = results["blind"]
+    assert "RULE: CANNOT BE JUDGED" in text and ms.D(rows, "full rest").mean() > 5 * abs(ms.D(rows, "J part").mean()), text
+
+    # --- The other verdicts, from the good rows with some versions exchanged ---
+    def with_version(name, source):
+        copy = json.loads(json.dumps(results["lens"][1]))
+        for r in copy:
+            for runs in r["swaps"]:
+                runs[name] = runs[source]
+        return copy
+    assert ms.verdict(with_version("visible rest", "J part"), 1).startswith("FAILED")
+    assert "PARTLY; missed: both rests on top" in ms.verdict(with_version("full rest", "J part"), 1)
+    assert ms.verdict(results["lens"][1], 101).startswith("CANNOT")
+    print("ok    middle step parts: probes, the cut, equal lengths, saving, the rule")
+
+
 def check_asking_loads():
     """Made-up counts: the rule must tell a clean result from a family of answers and from any question."""
     q1, items = asking_loads.load()
@@ -2778,6 +2863,7 @@ def main():
     check_english_words()
     check_one_layer_swap()
     check_concept_parts()
+    check_middle_step_parts()
     check_asking_loads()
     check_asking_pairs()
     check_rhyme_swap()
