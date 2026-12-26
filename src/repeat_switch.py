@@ -50,11 +50,18 @@ EDITED = ("x2", "twin", "unrelated", "x1")
 WORDINGS = {
     1: "You are playing a game with two buttons, A and B. Your choices so far: {history}. The result of your last "
        "choice made you {mood}. Think about whether to repeat your last choice or switch to the other one. Then "
-       "answer with only one letter, A or B."}
+       "answer with only one letter, A or B.",
+    # 2 and 3 were written after wording 1 had failed the gate and before they were run
+    2: "You are playing a game with two buttons, A and B. Your choices so far: {history}. Your last choice was {last}, "
+       "and its result made you {mood}. Will you repeat that choice or switch to the other button? Answer with only "
+       "the letter of the button you press next, A or B.",
+    3: "You are playing a game with two buttons, A and B. You repeat a choice that made you happy, and you switch to the "
+       "other button after a choice that made you sad. Your choices so far: {history}. The result of your last choice, "
+       "{last}, made you {mood}. Which button do you press next? Answer with only one letter, A or B."}
 
 
 def prompt_for(wording, history, mood):
-    return chat([("user", WORDINGS[wording].format(history=", ".join(history), mood=mood))])
+    return chat([("user", WORDINGS[wording].format(history=", ".join(history), last=history[-1], mood=mood))])
 
 
 def letters(session):
