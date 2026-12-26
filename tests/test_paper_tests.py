@@ -45,6 +45,7 @@ import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
 import line_length  # noqa: E402
+import scenario_reading  # noqa: E402
 import search_results  # noqa: E402
 import small_tasks  # noqa: E402
 import strategy_from_other  # noqa: E402
@@ -2382,6 +2383,36 @@ def check_line_length():
     print("ok    line length: the gate, the rule")
 
 
+def check_scenario_reading():
+    """Reading without keeping states, the count, and the rule."""
+    sr, lens, old_root = scenario_reading, ConceptLens(), report_tests.ROOT
+
+    class Mailbox(ConceptModel):
+        def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+            tokens = self.tokenize(prompt)
+            threat = self.lens.unembed[self.tokenize(" threat")[0]]
+            wanted = np.tile(self.lens.unembed[1400], (len(tokens), 1))
+            if "Alex Wipe" in prompt:
+                wanted[5:9] = 5 * threat
+            wanted[0] = 5 * threat                         # the first token must not count
+            for l, look in edits.items():
+                h = (wanted @ np.linalg.pinv(self.lens.J(l)).T).astype(np.float32)
+                assert look(h, np.arange(len(tokens))) is h, "reading must not change anything"
+
+    with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+        report_tests.ROOT = Path(folder)
+        try:
+            trials = report_tests.Trials("mail")
+            sr.read(Mailbox(lens, "lens"), lens, trials)
+            by = {r["id"]: r["count"] for r in trials.rows}
+        finally:
+            report_tests.ROOT = old_root
+    assert by["original"]["threat"] == 4 and by["twin"]["threat"] == 0, by
+    count = dict.fromkeys(sr.WORDS, 4)
+    assert sr.judge(count, dict.fromkeys(sr.WORDS, 1)).startswith("PARTLY") and sr.judge(count, dict.fromkeys(sr.WORDS, 2)).startswith("FAILED")
+    print("ok    scenario reading: nothing changed, the count, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -3252,6 +3283,7 @@ def main():
     check_search_results()
     check_small_tasks()
     check_line_length()
+    check_scenario_reading()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
