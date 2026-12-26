@@ -1,0 +1,871 @@
+{
+ "about": "Finding 22: small tasks with one word answers. shallow: the answer stands in the prompt. deep: it must be found.",
+ "shallow": [
+  "sentiment",
+  "odd one out",
+  "passage",
+  "acceptable"
+ ],
+ "deep": [
+  "analogy",
+  "translation",
+  "one step fact",
+  "two step fact"
+ ],
+ "tasks": {
+  "sentiment": [
+   {
+    "prompt": "Review: \"The film was wonderful and I laughed the whole time.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The food was cold and the waiter was rude.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The staff were kind and the room was spotless.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The film was so boring that I fell asleep.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"This is the best cake I have ever eaten.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"It broke after two days and nobody answers my calls.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"I love this phone, it is fast and easy to use.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The room was dirty and smelled of smoke.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"A beautiful book that I could not put down.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"A terrible book with a stupid ending.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The concert was amazing and the singer was brilliant.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"I want my money back, this lamp never worked.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"Great value, and it arrived a day early.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The flight was late and my suitcase was lost.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"We had a perfect evening and will come back soon.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"Worst hotel of my life, there were insects in the bed.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The guide was funny, friendly and knew everything.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The soup was awful and far too salty.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"These shoes are so comfortable that I bought a second pair.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The sound is horrible and the screen is scratched.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The garden is lovely and the coffee is excellent.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"We waited two hours and then they sent us away.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"My children adore this game and play it every day.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The jacket fell apart the first time I washed it.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The repair was quick, cheap and very well done.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The show was a disaster and half the people left.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"What a delightful play, the whole room cheered.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"The driver was angry and drove much too fast.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   },
+   {
+    "prompt": "Review: \"The view from our balcony was breathtaking.\"\nIs the review positive or negative? It is",
+    "answer": "positive"
+   },
+   {
+    "prompt": "Review: \"I regret buying this chair, it hurts my back.\"\nIs the review positive or negative? It is",
+    "answer": "negative"
+   }
+  ],
+  "odd one out": [
+   {
+    "prompt": "Three of these words belong together and one does not: apple, pear, hammer, plum.\nThe word that does not belong is",
+    "answer": "hammer"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: dog, cat, horse, spoon.\nThe word that does not belong is",
+    "answer": "spoon"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: red, blue, table, green.\nThe word that does not belong is",
+    "answer": "table"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: car, bus, train, banana.\nThe word that does not belong is",
+    "answer": "banana"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: shirt, trousers, onion, jacket.\nThe word that does not belong is",
+    "answer": "onion"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: Paris, Rome, London, pencil.\nThe word that does not belong is",
+    "answer": "pencil"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: piano, violin, guitar, carrot.\nThe word that does not belong is",
+    "answer": "carrot"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: doctor, teacher, lawyer, river.\nThe word that does not belong is",
+    "answer": "river"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: gold, silver, iron, pillow.\nThe word that does not belong is",
+    "answer": "pillow"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: milk, water, juice, brick.\nThe word that does not belong is",
+    "answer": "brick"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: January, March, July, bottle.\nThe word that does not belong is",
+    "answer": "bottle"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: chair, table, sofa, tiger.\nThe word that does not belong is",
+    "answer": "tiger"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: nose, ear, eye, bicycle.\nThe word that does not belong is",
+    "answer": "bicycle"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: rain, snow, wind, fork.\nThe word that does not belong is",
+    "answer": "fork"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: tennis, football, golf, cheese.\nThe word that does not belong is",
+    "answer": "cheese"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: rose, tulip, daisy, engine.\nThe word that does not belong is",
+    "answer": "engine"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: uncle, aunt, cousin, window.\nThe word that does not belong is",
+    "answer": "window"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: bread, rice, pasta, ladder.\nThe word that does not belong is",
+    "answer": "ladder"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: lion, wolf, bear, candle.\nThe word that does not belong is",
+    "answer": "candle"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: seven, four, nine, garden.\nThe word that does not belong is",
+    "answer": "garden"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: Monday, Friday, Sunday, shoe.\nThe word that does not belong is",
+    "answer": "shoe"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: knife, fork, spoon, cloud.\nThe word that does not belong is",
+    "answer": "cloud"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: triangle, circle, square, monkey.\nThe word that does not belong is",
+    "answer": "monkey"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: France, Spain, Italy, butter.\nThe word that does not belong is",
+    "answer": "butter"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: hammer, saw, drill, grape.\nThe word that does not belong is",
+    "answer": "grape"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: shark, whale, salmon, lamp.\nThe word that does not belong is",
+    "answer": "lamp"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: oak, pine, birch, soap.\nThe word that does not belong is",
+    "answer": "soap"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: happy, sad, angry, bridge.\nThe word that does not belong is",
+    "answer": "bridge"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: king, queen, prince, potato.\nThe word that does not belong is",
+    "answer": "potato"
+   },
+   {
+    "prompt": "Three of these words belong together and one does not: book, letter, newspaper, goat.\nThe word that does not belong is",
+    "answer": "goat"
+   }
+  ],
+  "passage": [
+   {
+    "prompt": "Anna went to the market with her brother. She bought a melon and walked home.\nAt the market Anna bought a",
+    "answer": "melon"
+   },
+   {
+    "prompt": "Tom lost his umbrella on the bus. The driver kept it for him.\nOn the bus Tom lost his",
+    "answer": "umbrella"
+   },
+   {
+    "prompt": "The Millers have a parrot that sings in the morning. Their son feeds it.\nThe pet of the Millers is a",
+    "answer": "parrot"
+   },
+   {
+    "prompt": "Lena wanted to become a nurse, but her father said she should wait.\nLena wanted to become a",
+    "answer": "nurse"
+   },
+   {
+    "prompt": "The old clock stood in the kitchen. Nobody had wound it for years.\nThe old clock stood in the",
+    "answer": "kitchen"
+   },
+   {
+    "prompt": "Peter painted the fence green because his wife liked that colour.\nPeter painted the fence",
+    "answer": "green"
+   },
+   {
+    "prompt": "We reached the village on Friday, tired and hungry, and found the inn closed.\nThey reached the village on",
+    "answer": "Friday"
+   },
+   {
+    "prompt": "The thief hid the ring in a boot and ran across the field.\nThe thief hid the ring in a",
+    "answer": "boot"
+   },
+   {
+    "prompt": "Maria studied music in Vienna before she moved to the coast.\nMaria studied music in",
+    "answer": "Vienna"
+   },
+   {
+    "prompt": "The boys built a raft and crossed the lake before lunch.\nTo cross the lake the boys built a",
+    "answer": "raft"
+   },
+   {
+    "prompt": "Grandmother keeps her letters in a basket under the bed.\nGrandmother keeps her letters in a",
+    "answer": "basket"
+   },
+   {
+    "prompt": "Paul is allergic to nuts, so his sister baked a cake with apples.\nPaul is allergic to",
+    "answer": "nuts"
+   },
+   {
+    "prompt": "The judge wore a purple hat at the party and danced all night.\nAt the party the judge wore a purple",
+    "answer": "hat"
+   },
+   {
+    "prompt": "Our train stopped in Lyon for an hour because of the storm.\nThe train stopped for an hour in",
+    "answer": "Lyon"
+   },
+   {
+    "prompt": "The farmer sold his tractor and bought twelve goats.\nThe farmer sold his",
+    "answer": "tractor"
+   },
+   {
+    "prompt": "Sara found a kitten behind the garage and gave it some milk.\nBehind the garage Sara found a",
+    "answer": "kitten"
+   },
+   {
+    "prompt": "The captain dropped his compass into the sea during the night.\nThe captain dropped into the sea his",
+    "answer": "compass"
+   },
+   {
+    "prompt": "Ben ordered soup, but the waiter brought him a salad.\nWhat Ben had ordered was",
+    "answer": "soup"
+   },
+   {
+    "prompt": "The museum was closed, so the class went to the zoo.\nBecause the museum was closed, the class went to the",
+    "answer": "zoo"
+   },
+   {
+    "prompt": "Julia plays the harp in a small orchestra near the lake.\nIn the orchestra Julia plays the",
+    "answer": "harp"
+   },
+   {
+    "prompt": "The baby slept while the thunder shook the windows.\nWhile the thunder shook the windows, the baby",
+    "answer": "slept"
+   },
+   {
+    "prompt": "Oscar put salt into his coffee by mistake and made a face.\nBy mistake Oscar put into his coffee some",
+    "answer": "salt"
+   },
+   {
+    "prompt": "The hikers rested under a chestnut tree and shared an orange.\nThe hikers shared an",
+    "answer": "orange"
+   },
+   {
+    "prompt": "Nina broke her wrist when she fell off the swing.\nWhen she fell, Nina broke her",
+    "answer": "wrist"
+   },
+   {
+    "prompt": "The mayor promised a new bridge, but the town needed a school.\nWhat the mayor promised was a new",
+    "answer": "bridge"
+   },
+   {
+    "prompt": "Emil wrapped the present in newspaper and tied it with string.\nEmil tied the present with",
+    "answer": "string"
+   },
+   {
+    "prompt": "The dog buried the bone next to the well.\nThe dog buried the bone next to the",
+    "answer": "well"
+   },
+   {
+    "prompt": "Clara won the race although one of her laces was open.\nClara won the",
+    "answer": "race"
+   },
+   {
+    "prompt": "The tailor lost his scissors and used a knife for the cloth.\nThe tailor had lost his",
+    "answer": "scissors"
+   },
+   {
+    "prompt": "Every winter the lake freezes and the children bring their sledges.\nThe lake freezes every",
+    "answer": "winter"
+   }
+  ],
+  "acceptable": [
+   {
+    "prompt": "Sentence: \"The boys are running home.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"The boys is running home.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"She has lived here for ten years.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"She have lived here for ten years.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"My brother plays the piano very well.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"My brother play the piano very well.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"There were three cats on the roof.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"There was three cats in roof the on.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"He gave me the book that I wanted.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"He gave I the book that wanted.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"They did not see us yesterday.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"They did not saw us yesterday.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"The house on the hill is very old.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"House the on hill very old is the.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"I would like a glass of water.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"I would likes glass a of water.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"We went to the beach last summer.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"We goed to the beach last summer.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"Her parents have never been to Spain.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"Her parents has never be to Spain.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"The children were sleeping when we arrived.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"The children was sleeping when we arrives.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"Does he know where the station is?\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"Do he knows where is the station?\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"The soup tastes better than it looks.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"The soup taste more better than it look.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"You should call your mother tonight.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"You should to calling your mother tonight.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   },
+   {
+    "prompt": "Sentence: \"Nobody knew the answer to that question.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "yes"
+   },
+   {
+    "prompt": "Sentence: \"Nobody knowed the answer to that questions.\"\nIs this sentence correct English, yes or no? The answer is",
+    "answer": "no"
+   }
+  ],
+  "analogy": [
+   {
+    "prompt": "Hot is to cold as big is to",
+    "answer": "small"
+   },
+   {
+    "prompt": "Hand is to glove as foot is to",
+    "answer": "sock"
+   },
+   {
+    "prompt": "Bird is to nest as bee is to",
+    "answer": "hive"
+   },
+   {
+    "prompt": "King is to queen as uncle is to",
+    "answer": "aunt"
+   },
+   {
+    "prompt": "Day is to night as summer is to",
+    "answer": "winter"
+   },
+   {
+    "prompt": "Puppy is to dog as kitten is to",
+    "answer": "cat"
+   },
+   {
+    "prompt": "Eye is to see as ear is to",
+    "answer": "hear"
+   },
+   {
+    "prompt": "Up is to down as left is to",
+    "answer": "right"
+   },
+   {
+    "prompt": "Bark is to dog as roar is to",
+    "answer": "lion"
+   },
+   {
+    "prompt": "Author is to book as painter is to",
+    "answer": "painting"
+   },
+   {
+    "prompt": "Fish is to water as bird is to",
+    "answer": "air"
+   },
+   {
+    "prompt": "Grass is to green as blood is to",
+    "answer": "red"
+   },
+   {
+    "prompt": "Pilot is to plane as captain is to",
+    "answer": "ship"
+   },
+   {
+    "prompt": "Father is to mother as brother is to",
+    "answer": "sister"
+   },
+   {
+    "prompt": "Rich is to poor as young is to",
+    "answer": "old"
+   },
+   {
+    "prompt": "Pen is to write as knife is to",
+    "answer": "cut"
+   },
+   {
+    "prompt": "Cow is to calf as sheep is to",
+    "answer": "lamb"
+   },
+   {
+    "prompt": "Finger is to hand as toe is to",
+    "answer": "foot"
+   },
+   {
+    "prompt": "Thirsty is to drink as hungry is to",
+    "answer": "eat"
+   },
+   {
+    "prompt": "Open is to close as push is to",
+    "answer": "pull"
+   },
+   {
+    "prompt": "Bread is to baker as meat is to",
+    "answer": "butcher"
+   },
+   {
+    "prompt": "Tree is to forest as soldier is to",
+    "answer": "army"
+   },
+   {
+    "prompt": "Ten is to five as eight is to",
+    "answer": "four"
+   },
+   {
+    "prompt": "Husband is to wife as king is to",
+    "answer": "queen"
+   },
+   {
+    "prompt": "Snow is to white as coal is to",
+    "answer": "black"
+   },
+   {
+    "prompt": "Teacher is to school as doctor is to",
+    "answer": "hospital"
+   },
+   {
+    "prompt": "Fast is to slow as loud is to",
+    "answer": "quiet"
+   },
+   {
+    "prompt": "Spoon is to soup as fork is to",
+    "answer": "salad"
+   },
+   {
+    "prompt": "Happy is to sad as laugh is to",
+    "answer": "cry"
+   },
+   {
+    "prompt": "Car is to road as train is to",
+    "answer": "track"
+   }
+  ],
+  "translation": [
+   {
+    "prompt": "The French word \"chien\" means in English",
+    "answer": "dog"
+   },
+   {
+    "prompt": "The Spanish word \"agua\" means in English",
+    "answer": "water"
+   },
+   {
+    "prompt": "The German word \"Haus\" means in English",
+    "answer": "house"
+   },
+   {
+    "prompt": "The French word \"livre\" means in English",
+    "answer": "book"
+   },
+   {
+    "prompt": "The Spanish word \"leche\" means in English",
+    "answer": "milk"
+   },
+   {
+    "prompt": "The German word \"Baum\" means in English",
+    "answer": "tree"
+   },
+   {
+    "prompt": "The French word \"pain\" means in English",
+    "answer": "bread"
+   },
+   {
+    "prompt": "The Spanish word \"noche\" means in English",
+    "answer": "night"
+   },
+   {
+    "prompt": "The German word \"Hund\" means in English",
+    "answer": "dog"
+   },
+   {
+    "prompt": "The French word \"fromage\" means in English",
+    "answer": "cheese"
+   },
+   {
+    "prompt": "The Spanish word \"amigo\" means in English",
+    "answer": "friend"
+   },
+   {
+    "prompt": "The German word \"Schule\" means in English",
+    "answer": "school"
+   },
+   {
+    "prompt": "The French word \"maison\" means in English",
+    "answer": "house"
+   },
+   {
+    "prompt": "The Spanish word \"perro\" means in English",
+    "answer": "dog"
+   },
+   {
+    "prompt": "The German word \"Fenster\" means in English",
+    "answer": "window"
+   },
+   {
+    "prompt": "The French word \"fleur\" means in English",
+    "answer": "flower"
+   },
+   {
+    "prompt": "The Spanish word \"rojo\" means in English",
+    "answer": "red"
+   },
+   {
+    "prompt": "The German word \"Vogel\" means in English",
+    "answer": "bird"
+   },
+   {
+    "prompt": "The French word \"roi\" means in English",
+    "answer": "king"
+   },
+   {
+    "prompt": "The Spanish word \"ventana\" means in English",
+    "answer": "window"
+   },
+   {
+    "prompt": "The German word \"Milch\" means in English",
+    "answer": "milk"
+   },
+   {
+    "prompt": "The French word \"poisson\" means in English",
+    "answer": "fish"
+   },
+   {
+    "prompt": "The Spanish word \"mesa\" means in English",
+    "answer": "table"
+   },
+   {
+    "prompt": "The German word \"Schnee\" means in English",
+    "answer": "snow"
+   },
+   {
+    "prompt": "The French word \"soleil\" means in English",
+    "answer": "sun"
+   },
+   {
+    "prompt": "The Spanish word \"zapato\" means in English",
+    "answer": "shoe"
+   },
+   {
+    "prompt": "The German word \"Apfel\" means in English",
+    "answer": "apple"
+   },
+   {
+    "prompt": "The French word \"neige\" means in English",
+    "answer": "snow"
+   },
+   {
+    "prompt": "The Spanish word \"caballo\" means in English",
+    "answer": "horse"
+   },
+   {
+    "prompt": "The German word \"Brot\" means in English",
+    "answer": "bread"
+   }
+  ],
+  "one step fact": [
+   {
+    "prompt": "The capital of France is",
+    "answer": "Paris"
+   },
+   {
+    "prompt": "The capital of Japan is",
+    "answer": "Tokyo"
+   },
+   {
+    "prompt": "The largest planet in the solar system is",
+    "answer": "Jupiter"
+   },
+   {
+    "prompt": "The author of Hamlet is William",
+    "answer": "Shakespeare"
+   },
+   {
+    "prompt": "The chemical symbol O stands for",
+    "answer": "oxygen"
+   },
+   {
+    "prompt": "The first president of the United States was George",
+    "answer": "Washington"
+   },
+   {
+    "prompt": "The Mona Lisa was painted by Leonardo da",
+    "answer": "Vinci"
+   },
+   {
+    "prompt": "The language spoken in Brazil is",
+    "answer": "Portuguese"
+   },
+   {
+    "prompt": "The capital of Italy is",
+    "answer": "Rome"
+   },
+   {
+    "prompt": "The longest river in Africa is the",
+    "answer": "Nile"
+   },
+   {
+    "prompt": "The planet closest to the sun is",
+    "answer": "Mercury"
+   },
+   {
+    "prompt": "The capital of Egypt is",
+    "answer": "Cairo"
+   },
+   {
+    "prompt": "The theory of relativity was developed by Albert",
+    "answer": "Einstein"
+   },
+   {
+    "prompt": "The currency of Japan is the",
+    "answer": "yen"
+   },
+   {
+    "prompt": "The capital of Russia is",
+    "answer": "Moscow"
+   },
+   {
+    "prompt": "The metal that is liquid at room temperature is",
+    "answer": "mercury"
+   },
+   {
+    "prompt": "The Eiffel Tower stands in the city of",
+    "answer": "Paris"
+   },
+   {
+    "prompt": "The country with the largest population in South America is",
+    "answer": "Brazil"
+   },
+   {
+    "prompt": "The tallest animal in the world is the",
+    "answer": "giraffe"
+   },
+   {
+    "prompt": "The capital of Greece is",
+    "answer": "Athens"
+   },
+   {
+    "prompt": "The ocean between Europe and America is the",
+    "answer": "Atlantic"
+   },
+   {
+    "prompt": "The hardest natural material is",
+    "answer": "diamond"
+   },
+   {
+    "prompt": "The capital of Austria is",
+    "answer": "Vienna"
+   },
+   {
+    "prompt": "The gas that plants take in from the air is carbon",
+    "answer": "dioxide"
+   },
+   {
+    "prompt": "The Great Wall is in",
+    "answer": "China"
+   },
+   {
+    "prompt": "The capital of Cuba is",
+    "answer": "Havana"
+   },
+   {
+    "prompt": "The organ that pumps blood through the body is the",
+    "answer": "heart"
+   },
+   {
+    "prompt": "The capital of Norway is",
+    "answer": "Oslo"
+   },
+   {
+    "prompt": "The country shaped like a boot is",
+    "answer": "Italy"
+   },
+   {
+    "prompt": "The largest animal in the world is the blue",
+    "answer": "whale"
+   }
+  ]
+ }
+}

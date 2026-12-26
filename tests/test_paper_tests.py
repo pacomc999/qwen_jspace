@@ -45,6 +45,7 @@ import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
 import search_results  # noqa: E402
+import small_tasks  # noqa: E402
 import strategy_from_other  # noqa: E402
 import swap_layer_scan  # noqa: E402
 import think_about  # noqa: E402
@@ -2303,6 +2304,67 @@ def check_search_results():
     print("ok    search results: span, count, saving, the rule")
 
 
+class TaskModel(ConceptModel):
+    """Holds a helper word at layers 15 to 36. needs: the tasks that fail without it."""
+
+    def __init__(self, lens, tasks, needs):
+        super().__init__(lens, "lens")
+        self.needs = needs
+        self.items = {i["prompt"]: (t, i["answer"]) for t, items in tasks.items() for i in items}
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens, helper = self.tokenize(prompt), self.tokenize(" helper")[0]
+        task, answer = next(v for k, v in self.items.items() if prompt.startswith(k))
+        states, left = {}, []
+        for l in range(40):
+            h = np.tile(6 * self.lens.concept(l, helper), (len(tokens), 1)).astype(np.float32)
+            states[l] = h
+            if l in (edits or {}):
+                after = np.asarray(edits[l](h, np.arange(len(tokens))))
+                assert np.allclose(after[0], h[0]), "the first token must never be edited"
+                left.append(float(after[-1] @ self.lens.concept(l, helper)) / 6)
+        fails = task in self.needs and left and min(left) < 0.3
+        scores = np.zeros(1500, np.float32)
+        scores[self.tokenize(" nothing" if fails else " " + answer)[0]] = 9
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=scores, new_tokens=[1, 2],
+                         text=" nothing." if fails else f" {answer}.")
+
+
+def check_small_tasks():
+    """Items, the first 20 right ones, and three made-up models: deep tasks need the space, all need it, none does."""
+    st, lens, old_root, texts = small_tasks, ConceptLens(), report_tests.ROOT, {}
+    lens.to_final = lambda h: h[:, :64]          # the logit lens is worked out beside, nobody uses it here
+    two = [{"prompt": f"Riddle {'x' * n} is", "answer": "Peru"} for n in range(1, 31)]
+    tasks, shallow, deep = st.material(two)
+    old_wanted, st.WANTED = st.WANTED, 15          # the fewest that can be judged, to save time
+    assert set(tasks) == {*shallow, *deep} and all(len(v) == 30 for v in tasks.values())
+    for needs in (deep, [*deep, *shallow], []):
+        model = TaskModel(lens, tasks, needs)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                quick, trials = report_tests.Trials("smoke"), report_tests.Trials("full")
+                if needs == deep:
+                    st.run_all(model, lens, quick, tasks, True)
+                    assert st.smoke_report(quick.rows), printed.getvalue()
+                st.run_all(model, lens, trials, tasks)
+                before = model.runs
+                st.run_all(model, lens, trials, tasks)
+                assert model.runs == before == (len(quick.rows) - 1 if quick.rows else 0) * 4 + 15 * 8 * 4
+                printed.truncate(0), printed.seek(0)
+                st.summary(trials.rows[:-1], shallow, deep)
+                assert "RULE" not in printed.getvalue() and "points" not in printed.getvalue()
+                st.summary(trials.rows, shallow, deep)
+                texts[len(needs)] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    st.WANTED = old_wanted
+    assert "RULE: PARTLY: deep tasks suffer more, at light and strong" in texts[4], texts[4]
+    assert "RULE: FAILED" in texts[8] and "RULE: FAILED" in texts[0], (texts[8], texts[0])
+    print("ok    small tasks: items, turns, the edits, the twin, saving, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -3171,6 +3233,7 @@ def main():
     check_avoid_or_name()
     check_imagine_property()
     check_search_results()
+    check_small_tasks()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()

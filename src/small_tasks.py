@@ -1,0 +1,207 @@
+"""Finding 22: which kinds of task suffer when the top J-space directions are removed?
+
+    .venv/Scripts/python src/small_tasks.py --smoke      (one item per task that does not count, only checks)
+    .venv/Scripts/python src/small_tasks.py              (about 2 hours)
+    .venv/Scripts/python src/small_tasks.py --summary
+
+In the paper 14 tasks are run without the J-space: recall and writing suffer, shallow tasks do not. Here 8 small tasks
+with one word answers. SHALLOW, the answer stands in the prompt: sentiment, odd one out, passage, acceptable sentence.
+DEEP, it must be found: analogy, translation, one step fact, two step fact (questions remove_jspace.py has not used).
+30 items each in a fixed order; the first 20 that Qwen gets right without an edit count.
+
+The edit is PAPER of remove_jspace.py: the lens's 10 top words of the normal run, never one of the model's 10 next words
+or the answer, are removed at every prompt word but the first. LIGHT: layers 15 to 21. STRONG: 15 to 36. TWIN: the
+STRONG change with its numbers shuffled. Score: the first written word is the right answer. FALL = share now wrong.
+
+RULE, fixed before the items (private_notes/session_log.md, "22, small tasks"). This edit already hurts plain text, so only
+the difference between the two groups counts.
+  PARTLY (the most it can give), at LIGHT or at STRONG: the mean fall of the 4 deep tasks is at least 25 points above
+  that of the 4 shallow ones, p < 0.01 (items shuffled between the groups, 10000 times), at least 3 deep tasks fall more
+  than every shallow one but one, and TWIN costs at most 10 points on average.  FAILED: else.
+  CANNOT BE JUDGED: under 15 items in more than one task, or STRONG costs every task 80 points or more while LIGHT costs none
+  more than 10.
+Wording: "tasks whose answer must be produced suffer more than tasks whose answer is there".
+
+Every item is saved at once; run again to continue. Nothing is shown before all items are done.
+"""
+
+import argparse
+import json
+import random
+import sys
+import zlib
+
+import numpy as np
+
+import play
+import report_tests
+from experiment_tools import NUMBERS, recorded, shuffled_replay
+from gguf_session import GGUFSession
+from remove_jspace import NEW_WORDS, Directions, first_word_right, removal_edits, why_not, words_to_remove
+from report_tests import Trials
+from two_step_normal import load_items
+
+DATA = report_tests.ROOT / "data" / "small_tasks.json"
+LIGHT, STRONG, WANTED, FEWEST, TOP, SEED = range(15, 22), range(15, 37), 20, 15, 10, 2
+VERSIONS, NAME, MOST_PER_KIND = ("light", "strong", "twin"), "small_tasks_qwen4", 4
+
+
+# ---- Items ----
+
+def two_step_items():
+    """Counted two step questions that remove_jspace.py never tried, at most 4 per kind, 30 of them, in a fixed order.
+
+    Only words of three letters or more as answers: digits are always among the model's next words, so the edit spares them.
+    """
+    normal = Trials("two_step_normal_qwen4").rows
+    counted = set(next(r for r in normal if r["id"] == "(counted)")["names"])
+    for file in ("remove_jspace_v4_qwen4_top10", "remove_jspace_v4_qwen4_top10_word_answers"):
+        counted -= {i.split("/", 1)[1] for i in Trials(file).done if "/" in i}
+    is_word = lambda answer: len(answer) >= 3 and answer.isalpha() and answer.lower() not in NUMBERS
+    items = [i for i in load_items() if i["name"] in counted and is_word(i["answer"])]
+    random.Random(SEED).shuffle(items)
+    chosen, per_kind = [], {}
+    for i in items:
+        if per_kind.get(i["kind"], 0) < MOST_PER_KIND:
+            per_kind[i["kind"]] = per_kind.get(i["kind"], 0) + 1
+            chosen.append({"prompt": i["prompt"], "answer": i["answer"]})
+    return chosen[:30]
+
+
+def material(two_step=None):
+    """({task: items}, the shallow tasks, the deep tasks)"""
+    data = json.loads(DATA.read_text(encoding="utf-8"))
+    return {**data["tasks"], "two step fact": two_step or two_step_items()}, data["shallow"], data["deep"]
+
+
+# ---- Runs ----
+
+def try_item(session, lens, item, name):
+    """Normal run, then the three edits. Items that are wrong without an edit are only noted."""
+    wrong, prompt, clean, _, starts = why_not(session, {**item, "kind": None})
+    row = {"id": name, "answer": item["answer"], "normal": clean.text}
+    if wrong:
+        return {**row, "skip": wrong}
+    layers = list(STRONG)
+    keep = [int(t) for t in np.argsort(-clean.first_logits)[:10]] + starts
+    directions = {l: Directions(lens, l, starts) for l in layers}
+    words = words_to_remove(session, lens, {l: clean.residuals[l][1:] for l in layers}, layers, TOP, keep)
+    del clean
+    changes = {}
+    for version in VERSIONS:
+        edits = (shuffled_replay(changes["strong"], session.n_streams, zlib.crc32(name.encode())) if version == "twin" else
+                 removal_edits(directions, {l: words[l] for l in (LIGHT if version == "light" else STRONG)}, keep_answer=False))
+        changes[version] = {}
+        run = session.run(prompt, NEW_WORDS, edits=recorded(edits, changes[version]), edit_new_tokens=False)
+        row[version] = {"text": run.text, "right": first_word_right(run.text, item["answer"], len(run.new_tokens) == NEW_WORDS),
+                        "size": float(np.sqrt(sum((c.astype(np.float64) ** 2).sum() for c in changes[version].values()))),
+                        "layers": sorted(changes[version])}
+    return row
+
+
+def run_all(session, lens, trials, tasks, smoke=False):
+    """Task by task in turns, so that a broken off run is balanced. Smoke: the last item of each task, which may count for
+    nothing because only the first 20 right ones do."""
+    counted, position = {t: 0 for t in tasks}, {t: 0 for t in tasks}
+    wanted = 1 if smoke else WANTED
+    while True:
+        open_tasks = [t for t in tasks if counted[t] < wanted and position[t] < len(tasks[t])]
+        if not open_tasks:
+            break
+        for task in open_tasks:
+            number = len(tasks[task]) - 1 - position[task] if smoke else position[task]
+            name = f"{task}/{number}"
+            if name not in trials.done:
+                trials.add({**try_item(session, lens, tasks[task][number], name), "task": task})
+                print(f"{name} done")
+            counted[task] += "skip" not in next(r for r in trials.rows if r["id"] == name)
+            position[task] += 1
+    if "(complete)" not in trials.done:
+        trials.add({"id": "(complete)"})
+
+
+# ---- Summary ----
+
+def falls(rows, tasks, version):
+    """{task: 1 for every counted item that is wrong now}"""
+    return {t: np.array([not r[version]["right"] for r in rows if r.get("task") == t and "skip" not in r], float) for t in tasks}
+
+
+def group_difference(by_task, deep, shallow):
+    return np.mean([by_task[t].mean() for t in deep]) - np.mean([by_task[t].mean() for t in shallow])
+
+
+def shuffled_p(by_task, deep, shallow, tries=10000):
+    """How often is the difference this large if the items are dealt to the tasks at random?"""
+    names, rng = [*deep, *shallow], np.random.default_rng(0)
+    borders = np.cumsum([len(by_task[t]) for t in names])[:-1]
+    pool, real = np.concatenate([by_task[t] for t in names]), group_difference(by_task, deep, shallow)
+    hits = sum(group_difference(dict(zip(names, np.split(rng.permutation(pool), borders))), deep, shallow) >= real - 1e-9
+               for _ in range(tries))
+    return (hits + 1) / (tries + 1)
+
+
+def judge(rows, shallow, deep):
+    tasks = [*shallow, *deep]
+    by = {v: falls(rows, tasks, v) for v in VERSIONS}
+    if sum(len(by["light"][t]) < FEWEST for t in tasks) > 1:
+        return "CANNOT BE JUDGED: too few right answers in more than one task", {}
+    mean = {v: {t: by[v][t].mean() for t in tasks} for v in VERSIONS}
+    if min(mean["strong"].values()) >= 0.8 and max(mean["light"].values()) <= 0.1:
+        return "CANNOT BE JUDGED: strong breaks everything, light nothing", {}
+    twin, numbers, passed = np.mean(list(mean["twin"].values())), {}, []
+    for v in ("light", "strong"):
+        difference, p = group_difference(by[v], deep, shallow), shuffled_p(by[v], deep, shallow)
+        second = sorted(mean[v][t] for t in shallow)[-2]
+        above = sum(mean[v][t] > second for t in deep)
+        numbers[v] = {"difference": difference, "p": p, "deep tasks above all shallow ones but one": above}
+        if difference >= 0.25 and p < 0.01 and above >= 3 and twin <= 0.10:
+            passed.append(v)
+    numbers["twin costs"] = twin
+    return (f"PARTLY: deep tasks suffer more, at {' and '.join(passed)}" if passed else "FAILED"), numbers
+
+
+def summary(rows, shallow, deep):
+    if "(complete)" not in {r["id"] for r in rows}:
+        print(f"{sum('light' in r for r in rows)} items done; nothing is shown before the run is complete")
+        return
+    by = {v: falls(rows, [*shallow, *deep], v) for v in VERSIONS}
+    print("points lost       items  " + "  ".join(f"{v:>6}" for v in VERSIONS))
+    for group, tasks in (("shallow", shallow), ("deep", deep)):
+        for t in tasks:
+            print(f"  {t:<15}{len(by['light'][t]):>5}  " + "  ".join(f"{100 * by[v][t].mean():>6.0f}" if len(by[v][t]) else "     -" for v in VERSIONS) + f"  {group}")
+    result, numbers = judge(rows, shallow, deep)
+    for k, v in numbers.items():
+        print(f"  {k}: " + (", ".join(f"{a} {b:.3g}" for a, b in v.items()) if isinstance(v, dict) else f"{v:.0%}"))
+    print("RULE: " + result)
+
+
+def smoke_report(rows):
+    good, used = True, [r for r in rows if "light" in r]
+    for r in used:
+        sizes_ok = abs(r["twin"]["size"] / r["strong"]["size"] - 1) < 1e-3 and 0 < r["light"]["size"] < r["strong"]["size"]
+        layers_ok = r["light"]["layers"] == list(LIGHT) and r["strong"]["layers"] == list(STRONG)
+        print(f"  {r['id']}: twin as large {'ok' if sizes_ok else 'NO'}, layers {'ok' if layers_ok else 'NO'}")
+        good &= sizes_ok and layers_ok
+    return good and len(used) == 8
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--smoke", action="store_true", help="one item per task from the end of the list, only checks")
+    parser.add_argument("--summary", action="store_true", help="only print the totals so far")
+    parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
+    args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+    tasks, shallow, deep = material()
+    trials = Trials(NAME + ("_smoke" if args.smoke else ""))
+    if not args.summary:
+        preset = play.MODELS["qwen4"]
+        run_all(GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False), play.Lens(preset["pack"]), trials, tasks, args.smoke)
+    if args.smoke:
+        sys.exit(0 if smoke_report(trials.rows) else 1)
+    summary(trials.rows, shallow, deep)
+
+
+if __name__ == "__main__":
+    main()
