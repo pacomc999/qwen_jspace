@@ -44,6 +44,7 @@ import remove_jspace  # noqa: E402
 import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
+import line_length  # noqa: E402
 import search_results  # noqa: E402
 import small_tasks  # noqa: E402
 import strategy_from_other  # noqa: E402
@@ -2365,6 +2366,22 @@ def check_small_tasks():
     print("ok    small tasks: items, turns, the edits, the twin, saving, the rule")
 
 
+def check_line_length():
+    """The gate and the rule of the line length test, on made-up rows."""
+    ll, rows = line_length, []
+    good = {"direct": " 38 characters.", "letter": " T", "continue": "x" * 36 + "\nmore"}
+    for i in range(11):
+        for kind in ll.KINDS:
+            rows.append({"kind": kind, "width": 40, "true length": 37, "reply": good[kind], "count": 0 if kind == "continue" else 4 + i % 3})
+    assert ll.answered(rows[0]) and not ll.answered({**rows[0], "reply": " 47"}) and not ll.answered({**rows[0], "reply": " many"})
+    assert ll.wrapped(rows[2]) and not ll.wrapped({**rows[2], "reply": "x" * 36}) and not ll.wrapped({**rows[2], "reply": "x" * 41 + "\n"})
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert ll.judge(rows).startswith("PARTLY")
+        assert ll.judge([{**r, "count": 3} for r in rows]) == "FAILED"
+        assert ll.judge([{**r, "reply": " 12"} for r in rows]).startswith("CANNOT BE JUDGED")
+    print("ok    line length: the gate, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -3234,6 +3251,7 @@ def main():
     check_imagine_property()
     check_search_results()
     check_small_tasks()
+    check_line_length()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
