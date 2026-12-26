@@ -5,6 +5,7 @@
     .venv/Scripts/python src/concept_parts.py push --smoke (model: one question that does not count)
     .venv/Scripts/python src/concept_parts.py push         (model: all questions)
     .venv/Scripts/python src/concept_parts.py clamp        (model: only if a rest has an effect)
+    .venv/Scripts/python src/concept_parts.py clamp-control  (model: the clamp with two unrelated words)
     .venv/Scripts/python src/concept_parts.py summary
 
 A concept vector is the state after "Tell me about Tennis." minus the mean state of other concepts. The
@@ -38,6 +39,8 @@ RULE, fixed before any run (private_notes/session_log.md, "Finding 4")
   FAILED            anything else
   Clamp (never changes the verdict): only if a rest beats the twin, p < 0.05. The rest works through the
   J-space only if holding the two words' lens amounts at normal takes away half of its RISE, p < 0.05.
+  Clamp control, rule fixed after the clamp and before its own run: hold the two words of the next item instead (another
+  category, no word in common). SPECIFIC if our clamp takes away more (p < 0.05) and this one less than half.
 
 Everything is saved at once; run again to continue. No effect is printed before the run is complete.
 """
@@ -404,7 +407,17 @@ def rests_that_act(rows):
     return [name for name, (difference, p) in tests.items() if difference > 0 and p < 0.05]
 
 
-def clamp(session, lens, trials, saved, clamp_trials):
+def unrelated_item(rows, normal, i):
+    """The next item with another category and no word in common: its two words are clamped as a control."""
+    words = lambda r: {normal[r["category"]]["answer"], r["target"]}
+    for step in range(1, len(rows)):
+        other = rows[(i + step) % len(rows)]
+        if other["category"] != rows[i]["category"] and not words(other) & words(rows[i]):
+            return other
+    raise ValueError("no unrelated item")
+
+
+def clamp(session, lens, trials, saved, clamp_trials, control=False):
     rows = [r for r in trials.rows if "runs" in r]
     if len(rows) < len(next(r for r in saved if r["id"] == "(choice)")["items"]):
         sys.exit("the push stage is not complete")
@@ -413,16 +426,18 @@ def clamp(session, lens, trials, saved, clamp_trials):
         print("clamp not needed: no rest has an effect")
         return
     parts, normal = load_parts(), {r["category"]: r for r in saved if r["id"].startswith("normal")}
-    for row in rows:
+    for i, row in enumerate(rows):
         if row["id"] in clamp_trials.done:
             continue
         item = Item(normal[row["category"]], row["target"])
         sizes = {int(l): np.array(s, np.float32) for l, s in row["sizes"].items()}
+        other = unrelated_item(rows, normal, i) if control else row
+        tokens = Item(normal[other["category"]], other["target"]).tokens
         runs = {}
         for name in acting:
             change = as_changes(sizes, between(parts[name], item.normal["answer"], item.target))
-            runs[name] = item.measure(session, clamped(lens, change, item.tokens, item.clean, {}))
-        clamp_trials.add({"id": row["id"], "category": row["category"], "runs": runs})
+            runs[name] = item.measure(session, clamped(lens, change, tokens, item.clean, {}))
+        clamp_trials.add({"id": row["id"], "category": row["category"], "clamped words of": other["id"], "runs": runs})
         print(f"{row['id']} clamped")
 
 
@@ -471,7 +486,7 @@ def facts(saved):
     return float(own.min())
 
 
-def summary(rows, saved, clamp_rows):
+def summary(rows, saved, clamp_rows, control_rows=()):
     total = len(next(r for r in saved if r["id"] == "(choice)")["items"])
     rows = [r for r in rows if "runs" in r]
     if len(rows) < total:
@@ -494,10 +509,10 @@ def summary(rows, saved, clamp_rows):
         difference, p = above(rows, *pair)
         print(f"  {pair[0]} beyond {pair[1]}: {difference:+.2f}, p {p:.4f}")
     print("RULE: " + verdict(rows, own_rank))
-    clamp_summary(rows, clamp_rows)
+    clamp_summary(rows, clamp_rows, control_rows)
 
 
-def clamp_summary(rows, clamp_rows):
+def clamp_summary(rows, clamp_rows, control_rows=()):
     acting = rests_that_act(rows)
     if not acting:
         print("clamp not needed: no rest has an effect")
@@ -514,6 +529,14 @@ def clamp_summary(rows, clamp_rows):
         top5 = np.mean([done[r["id"]]["runs"][name]["rank"] <= 5 for r in rows])
         print(f"clamp, {name}: RISE {whole:+.2f} falls by {lost.mean():.2f}, p {p:.4f}, top 5 then {top5:.0%}. "
               + ("It works through the J-space" if works else "Not shown to work through the J-space"))
+        control = {r["id"]: r for r in control_rows}
+        if all(r["id"] in control for r in rows):
+            lost_by_control = by_category(rows, before - rises([control[r["id"]] for r in rows], name))
+            more = lost - lost_by_control
+            p_more = sign_flip_p(more)
+            specific = more.mean() > 0 and p_more < 0.05 and lost_by_control.mean() < whole / 2
+            print(f"  two unrelated words clamped: falls by {lost_by_control.mean():.2f}; ours takes away {more.mean():+.2f} more, "
+                  f"p {p_more:.4f}. " + ("SPECIFIC" if specific else "NOT SPECIFIC: holding any two words takes it away"))
 
 
 def smoke_report(rows, saved):
@@ -534,14 +557,14 @@ def smoke_report(rows, saved):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("states", "split", "push", "clamp", "summary"))
+    parser.add_argument("stage", choices=("states", "split", "push", "clamp", "clamp-control", "summary"))
     parser.add_argument("--smoke", action="store_true", help="push: the river question only, with checks")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     saved = Trials("concept_parts_qwen4_states")
     trials = Trials("concept_parts_qwen4" + ("_smoke" if args.smoke else ""))
-    clamp_trials = Trials("concept_parts_qwen4_clamp")
+    clamp_trials, control_trials = Trials("concept_parts_qwen4_clamp"), Trials("concept_parts_qwen4_clamp_control")
     preset = play.MODELS["qwen4"]
     if args.stage != "summary":
         lens = play.Lens(preset["pack"])
@@ -556,10 +579,11 @@ def main():
             replayed = not args.smoke and replay_needed(Trials("concept_parts_qwen4_smoke").rows)
             push(session, lens, trials, saved.rows, args.smoke, replayed)
         else:
-            clamp(session, lens, trials, saved.rows, clamp_trials)
+            control = args.stage == "clamp-control"
+            clamp(session, lens, trials, saved.rows, control_trials if control else clamp_trials, control)
     if args.smoke:
         sys.exit(0 if smoke_report(trials.rows, saved.rows) else 1)
-    summary(trials.rows, saved.rows, clamp_trials.rows)
+    summary(trials.rows, saved.rows, clamp_trials.rows, control_trials.rows)
 
 
 if __name__ == "__main__":

@@ -1701,6 +1701,10 @@ def check_concept_parts():
                 concept_parts.push(model, lens, trials, saved.rows, False, replayed)
                 assert ("original swap" in trials.rows[0]["runs"]) == replayed
                 concept_parts.clamp(model, lens, trials, saved.rows, clamps)
+                control = report_tests.Trials("control")
+                concept_parts.clamp(model, lens, trials, saved.rows, control, True)
+                for r in control.rows:
+                    assert r["clamped words of"].split("/")[0] != r["category"]
                 before = model.runs
                 concept_parts.collect(model, saved)
                 concept_parts.push(model, lens, trials, saved.rows, False)
@@ -1709,7 +1713,7 @@ def check_concept_parts():
                 printed.truncate(0), printed.seek(0)
                 concept_parts.summary(trials.rows[:-1], saved.rows, clamps.rows)
                 assert "nothing is shown" in printed.getvalue() and "RISE" not in printed.getvalue()
-                concept_parts.summary(trials.rows, saved.rows, clamps.rows)
+                concept_parts.summary(trials.rows, saved.rows, clamps.rows, control.rows)
             finally:
                 report_tests.ROOT = old_root
         chosen = next(r for r in saved.rows if r["id"] == "(choice)")
@@ -1721,6 +1725,7 @@ def check_concept_parts():
     J_part, rest = (concept_parts.rises(rows, v).mean() for v in ("J part", "visible rest"))
     assert "RULE: REPLICATES" in text and J_part > 5 * abs(rest), text
     assert "clamp, visible rest" in text and ". It works through the J-space" in text, text
+    assert "SPECIFIC" in text and "NOT SPECIFIC" not in text, text
     # a model that uses only what the lens cannot see: the J vector does nothing, the full rest does
     text, rows = results["blind"]
     J_part, rest = (concept_parts.rises(rows, v).mean() for v in ("J part", "full rest"))
@@ -1831,6 +1836,14 @@ def check_arithmetic_order():
         inner = re.search(r"\((\d . \d)\)", p["prompt"])[1]
         assert eval(inner) == p["values"][0]
     assert not {p["id"] for p in arithmetic_order.smoke_problems()} & {p["id"] for p in problems}
+    tries = arithmetic_order.choice_problems()
+    assert [p["form"] for p in tries] == ["plain"] * 4 + ["turned"] * 4
+    assert not {p["id"] for p in tries} & {p["id"] for p in problems + arithmetic_order.smoke_problems()}
+    assert "Calculate ((1 + 2) - 1) + 3. Answer" in arithmetic_order.WORDINGS["b"]("((1 + 2) - 1) + 3 = ")
+    assert [arithmetic_order.token_at(["ab", "c.", " d"], i) for i in range(6)] == [0, 0, 1, 1, 2, 2]
+    answers = lambda name, plain, turned: [{"wording": name, "form": f, "right": i < n} for f, n in (("plain", plain), ("turned", turned)) for i in range(4)]
+    assert arithmetic_order.chosen_wording(answers("a", 4, 2) + answers("b", 3, 3)) == "b"
+    assert arithmetic_order.chosen_wording(answers("a", 2, 2) + answers("b", 4, 2) + answers("c", 1, 4)) is None
 
     def rows(start, n=64):
         """start(problem) = the layers at which its three values appear (rank 1000 before, 2 after)"""

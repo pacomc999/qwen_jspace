@@ -1,5 +1,7 @@
 """Finding 16: do the steps of a sum enter the lens in the order in which they are calculated? (read only)
 
+    .venv/Scripts/python src/arithmetic_order.py --choose     (first: which wording is answered at all?)
+    .venv/Scripts/python src/arithmetic_order.py --smoke
     .venv/Scripts/python src/arithmetic_order.py
 
 "((8 - 5) + 4) + 2 = " needs 3 first, then 7, then 9. The paper reads such steps in order and also swaps them.
@@ -11,6 +13,14 @@ operands from 2 to 9. Two forms, 32 of each, drawn with a fixed seed:
     plain    ((a o b) o c) o d     the text gives the steps in order
     turned   d o (c o (a o b))     step 1 stands last in the text, but still comes first when calculating
 One normal run each, read at the last prompt token (the space). A problem counts if the answer is right.
+
+Wording: after the bare sum Qwen may write the sum again instead of the answer (seen in the first quick check).
+So 8 other problems, 4 of each form, are tried first, answers only, no lens reading. We take the first of
+    a   the bare sum, as in the paper
+    b   chat form: "Calculate ... Answer with only the number." and the reply opened by "Answer: "
+    c   the bare sum after the solved line "((0 + 0) - 0) + 0 = 0" (zeros, so no digit from 1 to 9 is planted)
+with at least 6 of 8 right and 3 of 4 in each form. If none passes: CANNOT BE JUDGED, no further wordings.
+In b the lens is also read at the last token of the sum and at the full stop after it, described only.
 
     E(value, layer) = mean log2 lens rank of that digit in counted problems where it is neither a value nor an
                       operand, minus its log2 rank here. So "some digits always rank high" drops out.
@@ -41,7 +51,7 @@ import play
 import report_tests
 from experiment_tools import NUMBERS, sign_flip_p, token_ranks
 from gguf_session import GGUFSession
-from report_tests import Trials, one_token
+from report_tests import Trials, chat, one_token
 
 LAYERS, SEARCH, PRESENT_LAYERS = tuple(range(40)), (10, 38), (20, 38)
 FORMS, PER_FORM, SEED, DIGITS = ("plain", "turned"), 32, 16, tuple(range(1, 10))
@@ -98,6 +108,51 @@ def smoke_problems():
     return [next(p for p in all_problems(form) if p["id"] not in used) for form in FORMS]
 
 
+def choice_problems():
+    """4 of each form to choose the wording with, outside the 64 and the quick check."""
+    used, rng, out = {p["id"] for p in draw() + smoke_problems()}, np.random.default_rng(SEED + 1), []
+    for form in FORMS:
+        left = [p for p in all_problems(form) if p["id"] not in used]
+        out += [left[i] for i in rng.permutation(len(left))[:4]]
+    return out
+
+
+WORDINGS = {"a": lambda text: text,
+            "b": lambda text: chat([("user", f"Calculate {text.removesuffix(' = ')}. Answer with only the number.")], "Answer: "),
+            "c": lambda text: "((0 + 0) - 0) + 0 = 0\n" + text}
+
+
+def choose_wording(session, trials):
+    """Try the wordings in order, answers only, and stop at the first that passes."""
+    for name, wording in WORDINGS.items():
+        for problem in choice_problems():
+            key = f"{name} {problem['id']}"
+            if key not in trials.done:
+                run = session.run(wording(problem["prompt"]), 6)
+                first = session.piece(int(np.argmax(run.first_logits))).strip()
+                trials.add({"id": key, "wording": name, "form": problem["form"], "values": problem["values"],
+                            "text": run.text, "right": first == str(problem["values"][2])})
+        if passes(trials.rows, name):
+            break
+
+
+def passes(rows, name):
+    right = [sum(r["right"] for r in rows if r["wording"] == name and r["form"] == form) for form in FORMS]
+    return sum(right) >= 6 and min(right) >= 3
+
+
+def chosen_wording(rows):
+    return next((name for name in WORDINGS if passes(rows, name)), None)
+
+
+def report_choice(rows):
+    for r in rows:
+        print(f"{r['id']:<28} answer {r['values'][2]}, writes {r['text']!r}{'' if r['right'] else '   wrong'}")
+    found = chosen_wording(rows)
+    print(f"wording {found} is used" if found else "CANNOT BE JUDGED: no wording is answered well enough")
+    return found
+
+
 def released():
     file = report_tests.ROOT / "jacobian-lens" / "data" / "evaluations" / "lens-eval-order-ops.json"
     items = json.loads(file.read_text(encoding="utf-8"))["items"]
@@ -116,25 +171,44 @@ def digit_forms(session):
     return forms
 
 
-def read_problem(session, lens, problem, forms):
-    run = session.run(problem["prompt"], 2 if "values" in problem else 4)
-    rows = np.stack([lens.J(l) @ run.residuals[l][-1] for l in LAYERS])
+def digit_ranks(lens, run, position, forms):
+    """Best lens rank of every digit at one prompt token: [digits, layers]"""
+    rows = np.stack([lens.J(l) @ run.residuals[l][position] for l in LAYERS])
     tokens = [t for n in DIGITS for t in forms[n]]
     ranks, start, best = token_ranks(lens, rows, tokens), 0, []
     for n in DIGITS:
         best.append(ranks[:, start:start + len(forms[n])].min(1).tolist())
         start += len(forms[n])
+    return best
+
+
+def token_at(pieces, place):
+    """Which token holds the character at this place of the text?"""
+    ends = np.cumsum([len(p) for p in pieces])
+    return int(np.searchsorted(ends, place, side="right"))
+
+
+def read_problem(session, lens, problem, forms, wording="a"):
+    prompt = WORDINGS[wording](problem["prompt"])
+    run = session.run(prompt, 2 if "values" in problem else 4)
+    best, elsewhere = digit_ranks(lens, run, -1, forms), {}
+    if wording == "b":
+        end = prompt.index(". Answer with only")
+        pieces = [session.piece(t) for t in run.prompt_tokens]
+        assert "".join(pieces) == prompt, "the tokens do not add up to the prompt"
+        elsewhere = {name: digit_ranks(lens, run, token_at(pieces, place), forms)
+                     for name, place in (("end of the sum", end - 1), ("full stop", end))}
     first = session.piece(int(np.argmax(run.first_logits))).strip()
     right = first == str(problem["values"][2]) if "values" in problem else run.text.strip().split(" ")[0].rstrip(".,") == problem["target"]
-    return {**problem, "text": run.text, "right": right, "ranks": best,
+    return {**problem, "text": run.text, "right": right, "ranks": best, "ranks elsewhere": elsewhere, "wording": wording,
             "tokens": [session.piece(t) for t in run.prompt_tokens]}
 
 
-def run_all(session, lens, problems, trials):
+def run_all(session, lens, problems, trials, wording="a"):
     forms = digit_forms(session)
     for number, problem in enumerate(problems, 1):
         if problem["id"] not in trials.done:
-            trials.add(read_problem(session, lens, problem, forms))
+            trials.add(read_problem(session, lens, problem, forms, wording))
             print(f"{number} of {len(problems)} done")
 
 
@@ -224,6 +298,13 @@ def summary(rows, total):
             for name, pair in (("step 1 before step 2", (0, 1)), ("step 2 before answer (expected)", (1, 2))):
                 share, difference, p, used = order(T[chosen], *pair)
                 print(f"{label:<7} {name:<32} {share:>4.0%} without ties, {difference:+.1f} layers, p {p:.4f}, {used} problems")
+    for name in counted[0].get("ranks elsewhere", {}):          # described only
+        moved = [{**r, "ranks": r["ranks elsewhere"][name]} for r in rows if r["right"]]
+        E_there = evidence(moved)[keep]
+        shares = [order(arrival(E_there), *pair)[:3] for pair in ((0, 1), (1, 2))]
+        level = E_there[:, :, PRESENT_LAYERS[0]:PRESENT_LAYERS[1] + 1].mean((0, 2))
+        print(f"read at the {name} (no verdict): mean E steps and answer " + ", ".join(f"{x:+.1f}" for x in level)
+              + "; step 1 before step 2 {:.0%}, {:+.1f} layers, p {:.4f}".format(*shares[0]))
     print("RULE: " + verdict(counted, E, T))
 
 
@@ -255,6 +336,7 @@ def smoke_report(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--choose", action="store_true", help="choose the wording, answers only")
     parser.add_argument("--smoke", action="store_true", help="two problems that do not count, with checks")
     parser.add_argument("--released", action="store_true", help="the paper's 55 problems, described only")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
@@ -263,10 +345,18 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     kind = "_smoke" if args.smoke else "_released" if args.released else ""
     problems = smoke_problems() if args.smoke else released() if args.released else draw()
-    trials = Trials("arithmetic_order_qwen4" + kind)
-    if not args.summary:
-        preset = play.MODELS["qwen4"]
-        run_all(GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False), play.Lens(preset["pack"]), problems, trials)
+    choice, preset = Trials("arithmetic_order_qwen4_choice"), play.MODELS["qwen4"]
+    session = None if args.summary else GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)
+    if args.choose:
+        if session:
+            choose_wording(session, choice)
+        sys.exit(0 if report_choice(choice.rows) else 1)
+    wording = chosen_wording(choice.rows)
+    if wording is None:
+        sys.exit("no wording chosen: run --choose first")
+    trials = Trials(f"arithmetic_order_qwen4_{wording}{kind}")
+    if session:
+        run_all(session, play.Lens(preset["pack"]), problems, trials, wording)
     if args.smoke:
         sys.exit(0 if smoke_report(trials.rows) else 1)
     (released_summary if args.released else summary)(trials.rows, len(problems))
