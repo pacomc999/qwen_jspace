@@ -8,15 +8,16 @@ words, so that trade also turned the question itself round. The paper took the a
 Happy and sad prompts differ in one token, so token i of one matches token i of the other.
 
 Wording 2, the same 8 histories, layers 15 to 36, all prompt tokens but the first. Versions:
-    ceiling    the whole state of the other mood's normal run is put in
+    ceiling    the whole state of the other mood's normal run is put in. A check of the code, not of the finding: layers
+               37 to 39 then get the other run's input, so the other choice must come out
     x2         the amounts of the four strategy words go to normal + 2 x (other prompt's amounts - normal) (judged)
     twin       the x2 change with its numbers shuffled
     unrelated  the same four amount changes laid along window, garden, pencil and river, equally long
     x1         the other prompt's amounts exactly, the paper's edit (described only)
 
 RULE, fixed before this script (private_notes/session_log.md, "Finding 13, follow-up")
-  CEILING first: if it flips fewer than 6 of 8 in either mood, the choice is made outside these layers:
-  CANNOT BE JUDGED, stop. Otherwise the lines and limits of repeat_switch.py.
+  CEILING first: if it flips fewer than 6 of 8 in either mood, the edit does not arrive as planned: stop and look for a
+  bug, no status. Otherwise the lines and limits of repeat_switch.py.
   Status of finding 13: REPLICATES or PARTLY here gives partly (only with the other prompt's amounts, not with a
   plain trade). FAILED gives failed. No third edit.
 
@@ -58,7 +59,7 @@ def normal_runs(session, history):
 
 
 def whole_state(other):
-    """Put the other run's state in: the most any edit at these layers and places could do."""
+    """Put the other run's state in. This must bring out the other choice, or the edit does not arrive."""
     return only_from({l: (lambda h, positions, new=other[l]: new) for l in LAYERS}, 1)
 
 
@@ -132,6 +133,7 @@ def swap_runs(session, lens, trials, histories):
             run("x1", amounts_edit(words, tokens, clean, other, 1))
             trials.add({"id": name, "history": history, "mood": mood, "normal M": measure(session, runs[mood], history)["M"],
                         "versions": versions, "lengths": {v: total(c) for v, c in changes.items()},
+                        "whole difference": total({l: (other[l] - clean[l])[1:] for l in LAYERS}),
                         "amounts apart": amounts_apart(words, tokens, changes, clean, other)})
             print(f"{name} done")
 
@@ -163,7 +165,7 @@ def summary(rows):
     turned = ceiling_flips(rows)
     print("the whole state of the other prompt flips: " + ", ".join(f"{m} {n} of {len(HISTORIES)}" for m, n in turned.items()))
     if min(turned.values()) < CEILING_NEEDED:
-        print("RULE: CANNOT BE JUDGED: the choice is made outside these layers")
+        print("NO RESULT: the edit does not arrive as planned, look for a bug")
         return
     if len(swaps) < 2 * len(HISTORIES):
         print(f"{len(swaps)} of {2 * len(HISTORIES)} swaps done; nothing is shown before the run is complete")
@@ -173,6 +175,8 @@ def summary(rows):
         print(f"\n{mood}: ceiling moved M the wanted way {moved([r for r in ceilings if r['mood'] == mood], 'ceiling').mean():+.2f}")
         for v in EDITED:
             print(f"  {v:<10} flips {flips(used, v).mean():>4.0%}   M moved the wanted way {moved(used, v).mean():+.2f}")
+        share = np.mean([r["lengths"]["x1"] / r["whole difference"] for r in used])
+        print(f"  the x1 change is {share:.0%} as long as the whole difference between the two prompts")
         for control in ("twin", "unrelated"):
             d = moved(used, "x2") - moved(used, control)
             print(f"  x2 beyond {control}: {d.mean():+.2f}, p {sign_flip_p(d):.4f}")
@@ -182,9 +186,13 @@ def summary(rows):
 
 
 def smoke_report(rows):
-    good = True
+    good, normal = True, {r["mood"]: r["normal M"] for r in rows if r["id"].startswith("ceiling")}
     for r in rows:
-        if r["id"].startswith("swap"):
+        if r["id"].startswith("ceiling"):
+            apart = abs(r["versions"]["ceiling"]["M"] - normal[other_mood(r["mood"])])
+            print(f"  {r['id']}: M apart from the other mood's normal run {apart:.3f} {'ok' if apart < 1 else 'NO'}")
+            good &= apart < 1
+        else:
             size = r["lengths"]
             checks = {"amounts at their goal": r["amounts apart"] < 1e-3,
                       "controls as long": max(abs(size[v] / size["x2"] - 1) for v in ("twin", "unrelated")) < 1e-3}

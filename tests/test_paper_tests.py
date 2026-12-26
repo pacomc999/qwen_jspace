@@ -2037,7 +2037,8 @@ def check_strategy_from_other():
             try:
                 quick, trials = report_tests.Trials("smoke"), report_tests.Trials("full")
                 so.run_all(model, lens, quick, True)
-                assert so.smoke_report(quick.rows), printed.getvalue()
+                # the first two also lean on the prompt itself, which the whole state cannot replace: the check must see it
+                assert so.smoke_report(quick.rows) == (uses == "mood"), printed.getvalue()
                 so.run_all(model, lens, trials)
                 before = model.runs
                 so.run_all(model, lens, trials)
@@ -2051,7 +2052,7 @@ def check_strategy_from_other():
             finally:
                 report_tests.ROOT = old_root
     assert "RULE: REPLICATES" in texts[True] and "finding 13: partly" in texts[True], texts[True]
-    assert "RULE: CANNOT BE JUDGED" in texts[False], texts[False]
+    assert "NO RESULT: the edit does not arrive" in texts[False] and "RULE" not in texts[False], texts[False]
     assert "RULE: FAILED" in texts["mood"] and "happy 8 of 8, sad 8 of 8" in texts["mood"], texts["mood"]
     print("ok    strategy from the other prompt: matching, the ceiling, goals, equal lengths, the rule")
 
