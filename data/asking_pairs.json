@@ -1,0 +1,274 @@
+{
+ "pairs": [
+  {
+   "pair": "feeling",
+   "question": "How does Tom feel? Answer in one word.",
+   "items": [
+    {
+     "passage": "Tom set two plates on the table out of habit, then slowly put one back. Her coat still hung by the door, and he could not bring himself to",
+     "expected": [
+      "sad",
+      "grief",
+      "lonely"
+     ]
+    },
+    {
+     "passage": "Tom read the letter twice, laughed out loud and danced around the kitchen. They had said yes! He grabbed the phone to tell his sister, and then he",
+     "expected": [
+      "happy",
+      "joy",
+      "excited"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "weather",
+   "question": "What is the weather like? Answer in one word.",
+   "items": [
+    {
+     "passage": "Everyone on the square hid under umbrellas, and the gutters were overflowing. Anna jumped over one puddle, landed in the next, and felt the water run into her",
+     "expected": [
+      "rainy",
+      "rain",
+      "wet"
+     ]
+    },
+    {
+     "passage": "Everyone on the square was looking for shade, and the ice cream stand had a long line. Anna put on her dark glasses, rubbed cream on her arms, and",
+     "expected": [
+      "sunny",
+      "sun",
+      "hot"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "season",
+   "question": "Which season is it? Answer in one word.",
+   "items": [
+    {
+     "passage": "The children pulled their sledges up the white hill, their mittens stiff with frost. Down in the village the pond was frozen hard, and people were already",
+     "expected": [
+      "winter",
+      "December",
+      "January"
+     ]
+    },
+    {
+     "passage": "The children ran barefoot over the warm sand and straight into the waves. School was out for weeks, and after lunch everybody would fall asleep under the",
+     "expected": [
+      "summer",
+      "July",
+      "August"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "time of day",
+   "question": "What time of day is it? Answer in one word.",
+   "items": [
+    {
+     "passage": "The streets were empty and every window was dark. An owl called from the church tower, the stars stood bright above the roofs, and the baker was still fast",
+     "expected": [
+      "night",
+      "midnight"
+     ]
+    },
+    {
+     "passage": "The rooster crowed and the first light crept over the hills. Maria yawned, opened the curtains, put the coffee on and went to wake up the",
+     "expected": [
+      "morning",
+      "dawn",
+      "sunrise"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "building",
+   "question": "In what kind of building does this take place? Answer in one word.",
+   "items": [
+    {
+     "passage": "The nurse rolled the bed down the long corridor while a doctor read the chart. In the waiting area a man held flowers and asked which floor his",
+     "expected": [
+      "hospital",
+      "clinic"
+     ]
+    },
+    {
+     "passage": "The bell rang and thirty pupils rushed to their desks. The teacher wiped the blackboard, handed out the tests, and told the two boys at the back to",
+     "expected": [
+      "school",
+      "classroom"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "age",
+   "question": "Which age group does Lily belong to? Answer in one word.",
+   "items": [
+    {
+     "passage": "Lily lost her first tooth on Monday and put it under her pillow. She still needs help tying her shoes, but she can already count to",
+     "expected": [
+      "child",
+      "children",
+      "kids"
+     ]
+    },
+    {
+     "passage": "Lily retired thirty years ago and walks with a stick. She tells the neighbours about the war, forgets where she left her glasses, and every afternoon she",
+     "expected": [
+      "elderly",
+      "senior",
+      "seniors"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "language",
+   "question": "What language is this passage written in? Answer in one word.",
+   "items": [
+    {
+     "passage": "El tren llegó tarde a la estación y mi hermana no encontraba su maleta. Preguntamos a un señor muy amable, que nos dijo que",
+     "expected": [
+      "Spanish",
+      "Spain"
+     ]
+    },
+    {
+     "passage": "Le train est arrivé en retard à la gare et ma sœur ne trouvait pas sa valise. Nous avons demandé à un monsieur très aimable, qui nous a dit que",
+     "expected": [
+      "French",
+      "France"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "sport",
+   "question": "Which sport is being described? Answer in one word.",
+   "items": [
+    {
+     "passage": "He ran past two defenders, jumped and dropped the ball through the hoop. The bench stood up, the shot clock was reset, and with ten seconds left",
+     "expected": [
+      "basketball",
+      "basket"
+     ]
+    },
+    {
+     "passage": "He curled the free kick over the wall, but the goalkeeper pushed it onto the post. The crowd groaned, the corner came in, and the striker",
+     "expected": [
+      "football",
+      "soccer"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "country",
+   "question": "In which country does this take place? Answer in one word.",
+   "items": [
+    {
+     "passage": "The bullet train slid past rice fields and a red shrine gate. Kenji bowed to the conductor, unpacked his chopsticks, and looked out for Mount",
+     "expected": [
+      "Japan",
+      "Japanese"
+     ]
+    },
+    {
+     "passage": "The waiter brought two espressos and a plate of fresh pasta. From the terrace Marco could see the canal, the gondolas, and the old bridge near",
+     "expected": [
+      "Italy",
+      "Italian"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "job",
+   "question": "What is this man's job? Answer in one word.",
+   "items": [
+    {
+     "passage": "At five he milked the cows and fed the hens. Then he climbed onto the tractor, because the wheat had to be in the barn before the",
+     "expected": [
+      "farmer",
+      "farming"
+     ]
+    },
+    {
+     "passage": "He tasted the sauce, added a pinch of salt and shouted for clean plates. Eight tables were waiting, and the fish in the oven was almost",
+     "expected": [
+      "chef",
+      "cook"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "kind of text",
+   "question": "What kind of text is this? Answer in one word.",
+   "items": [
+    {
+     "passage": "Chop two onions and fry them in butter until soft. Add the flour, stir well, pour in the milk, and let everything simmer for about",
+     "expected": [
+      "recipe",
+      "recipes"
+     ]
+    },
+    {
+     "passage": "Dear Martha, thank you for the lovely scarf. We are all well here, and the baby is growing fast. Please give our love to your mother, and",
+     "expected": [
+      "letter",
+      "letters"
+     ]
+    }
+   ]
+  },
+  {
+   "pair": "animal",
+   "question": "What animal is this? Answer in one word.",
+   "items": [
+    {
+     "passage": "It barked at the postman, chased its own tail and brought the stick back every time. When we picked up the leash, it ran to the",
+     "expected": [
+      "dog",
+      "puppy"
+     ]
+    },
+    {
+     "passage": "It sat purring on the windowsill, licked one paw and ignored us completely. Then it saw the mouse behind the curtain, crouched low, and",
+     "expected": [
+      "cat",
+      "kitten"
+     ]
+    }
+   ]
+  }
+ ],
+ "replacements": [],
+ "smoke": {
+  "pair": "vehicle",
+  "question": "What are these people travelling in? Answer in one word.",
+  "items": [
+   {
+    "passage": "The conductor checked our tickets while fields and small stations flew past. At the next platform more people got on, and we had to move our",
+    "expected": [
+     "train",
+     "railway"
+    ]
+   },
+   {
+    "passage": "The captain steered us out of the harbour while gulls circled above. The waves grew higher, the deck began to sway, and we had to hold on to the",
+    "expected": [
+     "boat",
+     "ship"
+    ]
+   }
+  ]
+ }
+}

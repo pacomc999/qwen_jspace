@@ -21,6 +21,7 @@ import active_words  # noqa: E402
 import arithmetic_order  # noqa: E402
 import asked_or_not  # noqa: E402
 import asking_loads  # noqa: E402
+import asking_pairs  # noqa: E402
 import concept_parts  # noqa: E402
 import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
@@ -1766,6 +1767,38 @@ def check_asking_loads():
     print("ok    asking loads: other questions, positions, ranks, the rule")
 
 
+def check_asking_pairs():
+    """Made-up counts for 10 pairs: every line of the rule must be able to fail alone. Then the real items."""
+    def rows(plain, own, other, foils, pairs=10, at_end=False):
+        def shape(n):
+            hits = [[1]] * n + [[999]] * (20 - n)
+            return hits[::-1] if at_end else hits
+        return [{"id": f"{i} {k}", "pair": str(i), "runs": {
+            "next word": {"expected": shape(plain), "foils": shape(0)}, "other": {"expected": shape(other), "foils": shape(0)},
+            "own": {"expected": shape(own + i % 2), "foils": shape(foils)}}} for i in range(pairs) for k in (1, 2)]
+    judge = lambda *n, **k: asking_pairs.judge(rows(*n, **k))[0]
+    assert judge(1, 9, 2, 3) == "REPLICATES" and judge(9, 9, 2, 3) == "FAILED" and judge(12, 9, 2, 3) == "FAILED"
+    assert judge(1, 9, 2, 12) == "PARTLY: " + asking_pairs.MISSED["RIGHT NAME"]
+    assert judge(1, 9, 12, 3) == "PARTLY: " + asking_pairs.MISSED["THIS ONE"]
+    assert judge(0, 2, 0, 0, at_end=True) == "PARTLY: " + asking_pairs.MISSED["NOT THE END"]
+    assert judge(1, 9, 2, 3, pairs=7).startswith("CANNOT") and judge(1, 9, 2, 3, pairs=8) == "REPLICATES"
+
+    # --- The real items: opposites, the gate, words that give the answer away ---
+    data = json.loads(asking_pairs.ITEMS.read_text(encoding="utf-8"))
+    pairs = data["pairs"]
+    assert len(pairs) == 12 and len({p["question"] for p in pairs}) >= 8
+    first, second = asking_pairs.passages(pairs[0])
+    assert first["foil"] == second["expected"] and second["foil"] == first["expected"]
+    answers = [{"id": item["key"], "right": not (k == 3 and item["key"].endswith("2"))}
+               for k, p in enumerate(pairs) for item in asking_pairs.passages(p)]
+    counted = asking_pairs.counted_pairs(pairs, answers)
+    assert len(counted) == 11 and pairs[3] not in counted
+    assert all(asking_pairs.other_question(counted, i) != p["question"] for i, p in enumerate(counted))
+    leaky = {**pairs[0], "question": "Is Tom sad?"}
+    assert any("question holds" in x for x in asking_pairs.problems(leaky, ConceptModel(ConceptLens(), "lens")))
+    print("ok    asking pairs: every line of the rule, the gate, the items")
+
+
 class ChoiceModel(ConceptModel):
     """Holds "repeat" or "switch" at layer 20 and presses the button that follows from it. uses: does it act on it?"""
 
@@ -2684,6 +2717,7 @@ def main():
     check_one_layer_swap()
     check_concept_parts()
     check_asking_loads()
+    check_asking_pairs()
     check_repeat_switch()
     check_arithmetic_order()
     check_middle_before_answer()
