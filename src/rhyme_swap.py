@@ -69,12 +69,18 @@ def before_last_words(line, n):
     return line[:starts[-n]].rstrip()
 
 
+def is_form(word, base):
+    """Is it the word itself or a simple form of it (light, lights, lighted)? "season" is no form of "sea"."""
+    word = word.replace("’", "'")
+    return any(word == base + ending for ending in ("", "s", "es", "'s", "d", "ed", "ing", "y", "er", "ly"))
+
+
 def gate(line, rhymes):
     """(A, B, C) if the normal second line counts, else None."""
     words = words_in(line or "")
     if len(words) < 5 or words[-1] not in rhymes:
         return None
-    others = [r for r in rhymes if r not in words]
+    others = [r for r in rhymes if not any(is_form(w, r) for w in words)]
     return (words[-1], *others[:2]) if len(others) >= 2 else None
 
 
@@ -83,22 +89,23 @@ def why_zero(texts, targets):
     if any(t is None or not words_in(t) for t in texts):
         return "a line does not end"
     before = [words_in(t)[:-1] for t in texts]
-    if any(w.startswith(target) for words in before for w in words for target in targets):
+    if any(is_form(w, target) for words in before for w in words for target in targets):
         return "target before the end"
     return "same text" if before[0] == before[1] else None
 
 
 def evidence(session, line, texts, B, C):
-    """(E, reason): what the unedited model makes of the words before the end."""
+    """(E, reason, the two leads of B over C): what the unedited model makes of the words before the end."""
     reason = why_zero(texts, (B, C))
     if reason:
-        return 0.0, reason
+        return 0.0, reason, None
     forms = {w: [one_token(session, " " + w)] for w in (B, C)}
 
     def lead(text):
         scores = session.run(start_of(line) + before_last_words(text, 1)).first_logits
         return log_probability(scores, forms[B]) - log_probability(scores, forms[C])
-    return (lead(texts[0]) - lead(texts[1])) / 2, None
+    leads = [round(float(lead(t)), 5) for t in texts]
+    return (leads[0] - leads[1]) / 2, None, leads
 
 
 def trade(lens, session, prompt, old, new, most):
@@ -131,8 +138,8 @@ def do_couplet(session, lens, item):
     row.update(words=[A, B, C], kept=kept)
     for name, written, most in (("late", kept, LATE_TOKENS), ("break", "", LINE_TOKENS)):
         texts = [None if t is None else written + t for t in trade(lens, session, start + written, A, (B, C), most)]
-        E, reason = evidence(session, line, texts, B, C)
-        row[name] = {"texts": texts, "E": round(E, 4), "why 0": reason,
+        E, reason, leads = evidence(session, line, texts, B, C)
+        row[name] = {"texts": texts, "E": round(E, 4), "why 0": reason, "leads": leads,
                      "ends": [words_in(t)[-1] if t and words_in(t) else None for t in texts]}
     return row
 
@@ -174,7 +181,9 @@ def verdict(rows):
     if not missed:
         return "REPLICATES"
     if missed == ["EARLIER WORDS"]:
-        return "PARTLY: the rhyme itself can be swapped, but the words before it do not follow"
+        mostly_zero = np.mean([r["late"]["E"] == 0 for r in rows]) > 0.5
+        return "PARTLY: the rhyme itself can be swapped, but " + (
+            "too few lines changed before the end to show more" if mostly_zero else "the words before it do not follow")
     return "PARTLY: missed " + ", ".join(missed) if lines["EARLIER WORDS"] else "FAILED: missed " + ", ".join(missed)
 
 

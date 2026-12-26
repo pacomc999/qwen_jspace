@@ -1827,8 +1827,10 @@ def check_rhyme_swap():
 
         def run(self, prompt):
             return Namespace(first_logits=np.array([2.0, 0.0] if prompt.endswith("the") else [0.0, 2.0]))
-    E, reason = rs.evidence(Judge(), "x", ["in the hall", "he was tall"], "hall", "tall")
-    assert abs(E - 2) < 1e-6 and reason is None
+    E, reason, leads = rs.evidence(Judge(), "x", ["in the hall", "he was tall"], "hall", "tall")
+    assert abs(E - 2) < 1e-6 and reason is None and np.allclose(leads, [2, -2])
+    assert rs.is_form("lights", "light") and rs.is_form("sea’s", "sea") and not rs.is_form("season", "sea")
+    assert rs.gate("The halls were where he lost his ball", rhymes) == ("ball", "tall", "small")
 
     def rows(rank=1, E=1.0, own=True, other=False, n=20):
         ends = ["b" if own else "c" if other else "x", "c" if own else "b" if other else "x"]
@@ -1836,9 +1838,9 @@ def check_rhyme_swap():
         return [{"id": str(i), "normal": "x", "counts": True, "words": ["a", "b", "c"], "late": part, "break": part,
                  "ranks": {"a": rank, "b": 50 + i, "c": 60, "d": 70}} for i in range(n)]
     assert rs.verdict(rows()) == "REPLICATES" and rs.verdict(rows(n=11)).startswith("CANNOT")
-    assert rs.verdict(rows(E=0)).startswith("PARTLY: the rhyme itself") and rs.verdict(rows(rank=30)) == "PARTLY: missed PLAN"
+    assert rs.verdict(rows(E=0)).endswith("too few lines changed before the end to show more") and rs.verdict(rows(rank=30)) == "PARTLY: missed PLAN"
     assert rs.verdict(rows(own=False, other=True)) == "PARTLY: missed END WORD"
-    assert rs.verdict(rows(E=0, own=False)).startswith("FAILED") and rs.verdict(rows(E=-1)).startswith("PARTLY: the rhyme itself")
+    assert rs.verdict(rows(E=0, own=False)).startswith("FAILED") and rs.verdict(rows(E=-1)).endswith("do not follow")
 
     # --- One couplet from start to end, with trades that write what we say ---
     class Writer(Judge):
