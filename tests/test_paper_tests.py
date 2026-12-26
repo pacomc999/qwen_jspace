@@ -1994,6 +1994,9 @@ def check_repeat_switch():
                 assert "RULE" not in printed.getvalue() and "flips" not in printed.getvalue()
                 repeat_switch.summary(trials.rows)
                 texts[uses] = printed.getvalue()
+                printed.truncate(0), printed.seek(0)
+                repeat_switch.summary(trials.rows, 3)              # the strategy was given: neither a full yes nor a no
+                assert ("RULE: PARTLY: the strategy was given" if uses else "RULE: CANNOT BE JUDGED") in printed.getvalue()
                 wrong = [{**r, "M": -r["M"]} if r["id"].startswith("normal") else r for r in trials.rows]
                 printed.truncate(0), printed.seek(0)
                 repeat_switch.summary(wrong)

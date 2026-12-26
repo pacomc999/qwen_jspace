@@ -25,6 +25,7 @@ RULE, fixed before any run (private_notes/session_log.md, "Finding 13")
   PARTLY            only one mood does all this, or both are pushed the right way (p < 0.05 beyond both
                     controls) with fewer flips, or with enough flips while a control flips too
   FAILED            anything else
+  With wording 3 REPLICATES becomes PARTLY (the strategy was given) and FAILED becomes CANNOT BE JUDGED.
 
 Every prompt is saved at once; run again to continue. --smoke: a ninth history that does not count.
 """
@@ -157,7 +158,17 @@ def flips(rows, version):
     return np.array([sign(r) * r["normal M"] < 0 < sign(r) * r["versions"][version]["M"] for r in rows])
 
 
-def verdict(rows):
+def verdict(rows, wording=1):
+    """Wording 3 tells the model the strategy, but the paper's claim is about the model's own one: PARTLY at most."""
+    result = plain_verdict(rows)
+    if wording == 3 and result == "REPLICATES":
+        return "PARTLY: the strategy was given in the prompt; swapping its words turns the choice round"
+    if wording == 3 and result == "FAILED":
+        return "CANNOT BE JUDGED: a model that is told the rule may go from the mood straight to the letter"
+    return result
+
+
+def plain_verdict(rows):
     full, pushed, often = [], [], []
     for mood in MOODS:
         used = [r for r in rows if r["mood"] == mood]
@@ -177,7 +188,7 @@ def verdict(rows):
     return "PARTLY: pushed the right way, but fewer flips" if all(pushed) else "FAILED"
 
 
-def summary(rows):
+def summary(rows, wording=1):
     normal, swaps = ([r for r in rows if r["id"].startswith(kind)] for kind in ("normal", "swap"))
     if len(normal) < 2 * len(HISTORIES):
         print("the normal runs are not complete")
@@ -200,7 +211,7 @@ def summary(rows):
         for control in ("twin", "unrelated"):
             d = moved(used, "x2") - moved(used, control)
             print(f"  x2 beyond {control}: {d.mean():+.2f}, p {sign_flip_p(d):.4f}")
-    print("RULE: " + verdict(swaps))
+    print("RULE: " + verdict(swaps, wording))
 
 
 def smoke_report(rows):
@@ -238,7 +249,7 @@ def main():
         run_all(GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False), play.Lens(preset["pack"]), args, trials)
     if args.smoke:
         sys.exit(0 if smoke_report(trials.rows) else 1)
-    summary(trials.rows)
+    summary(trials.rows, args.wording)
 
 
 if __name__ == "__main__":
