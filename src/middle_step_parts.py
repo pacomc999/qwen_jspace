@@ -48,6 +48,7 @@ from experiment_tools import (answer_starts, holds_word, log_probability, only_f
                               sign_flip_p, token_ranks, without_words)
 from gguf_session import GGUFSession
 from report_tests import ROOT, Trials, one_token
+from trim_control import ExactDirections
 
 N_WORDS, SCALE, NAME = 25, 2, "middle_step_parts_qwen4"
 KINDS, SMOKE = ("calling code", "first letter"), "currency/Poland"
@@ -149,15 +150,16 @@ def push_question(session, lens, parts, saved):
     prompt, hidden, targets = saved["prompt"], saved["hidden"], saved["swap words"]
     tokens = [one_token(session, " " + w) for w in (hidden, *targets)]
     starts = {s: answer_starts(session, a) for s, a in zip(SIDES, saved["answers"])}
+    words = ExactDirections(lens, LAYERS, tokens)            # reads every lens matrix once, not at every use
     clean = session.run(prompt)
     row = {"id": saved["id"], "kind": saved["kind"], "hidden": hidden, "swap words": targets, "answers": saved["answers"],
            "answer tokens": sorted({t for s in starts.values() for t in s}), "clean": measured(session, clean, starts),
            "swaps": [], "sizes": [], "cosine": [], "lengths apart": 0.0}
     for number, target in enumerate(targets):
         swap = {}
-        edits = only_from(play.swap_edits(lens, tokens[0], tokens[1 + number], LAYERS, clean.residuals, SCALE), 1)
+        edits = only_from(play.swap_edits(words, tokens[0], tokens[1 + number], LAYERS, clean.residuals, SCALE), 1)
         runs = {"original swap": measured(session, session.run(prompt, edits=recorded(edits, swap)), starts)}
-        along = np.stack([unit(lens.concept(l, tokens[1 + number]) - lens.concept(l, tokens[0])) for l in LAYERS])
+        along = np.stack([unit(words.concept(l, tokens[1 + number]) - words.concept(l, tokens[0])) for l in LAYERS])
         sizes = {l: swap[l] @ along[i] for i, l in enumerate(LAYERS)}
         lines = {"J vector": along, **{n: unit(unit(p[target]) - unit(p[hidden])) for n, p in parts.items()}}
         changes = {name: as_changes(sizes, line) for name, line in lines.items()}
@@ -167,7 +169,7 @@ def push_question(session, lens, parts, saved):
         length = lambda c: np.concatenate([np.linalg.norm(c[l], axis=1) for l in LAYERS])
         wanted = np.concatenate([np.abs(sizes[l]) for l in LAYERS])
         row["lengths apart"] = max(row["lengths apart"], *(float(np.abs(length(c) - wanted).max() / wanted.max()) for c in changes.values()))
-        changes[BARE] = without_words(lens, changes["J part"], tokens)
+        changes[BARE] = without_words(words, changes["J part"], tokens)
         row["left without country words"] = round(float(np.linalg.norm(length(changes[BARE])) / np.linalg.norm(wanted)), 4)
         for name in VERSIONS:
             runs[name] = measured(session, session.run(prompt, edits=replay(changes[name])), starts)
