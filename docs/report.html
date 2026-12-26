@@ -25,7 +25,7 @@ a CPU cluster.</p>
 ("hyper-connections"). Anthropic's code assumes one, so we adapted the maths to a
 rectangular Jacobian (section 4). Other people's work, and what it means for us, is in
 <code>docs/related_work.md</code>.</p>
-<p>Status on 14 December 2026:</p>
+<p>Status on 26 December 2026:</p>
 <table>
 <thead>
 <tr>
@@ -68,11 +68,23 @@ rectangular Jacobian (section 4). Other people's work, and what it means for us,
 </tr>
 <tr>
 <td>done</td>
-<td><strong>Qwen 4 on the laptop</strong>: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens; swapping does not work yet (<code>laptop/README.md</code>)</td>
+<td><strong>Qwen 4 on the laptop</strong>: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens (<code>laptop/README.md</code>)</td>
+</tr>
+<tr>
+<td>done</td>
+<td>swaps on Qwen 4 work part of the time, at double strength only (section 6.5)</td>
+</tr>
+<tr>
+<td>done</td>
+<td>can it report its J-space? "Think of a sport" yes, injected thoughts no (section 6.6)</td>
+</tr>
+<tr>
+<td>done</td>
+<td>replication of the paper on Qwen 4, 40 of 56 findings sorted: 3 replicated, 13 partly, 6 failed, 18 not possible here (section 6.7)</td>
 </tr>
 <tr>
 <td>next</td>
-<td>swap at the concept tokens only; why the scrambled lens wins on typo; what the four streams hold</td>
+<td>the 16 findings not tried yet, first whether a thought can work from outside the J-space; a fairer count of active words for four streams; why the scrambled lens wins on typo</td>
 </tr>
 </tbody>
 </table>
@@ -493,12 +505,12 @@ ranges (<code>--start</code>) could be merged with <code>JacobianLens.merge</cod
 <tr>
 <td>Swap spider → ant, France → China</td>
 <td>laptop</td>
-<td>a swap script (to write)</td>
+<td>done, section 6.5</td>
 </tr>
 <tr>
 <td>Inject a concept and ask the model what it is thinking about</td>
 <td>laptop</td>
-<td>a steering script</td>
+<td>done, section 6.6</td>
 </tr>
 <tr>
 <td>Qwen 4: the same, plus <em>what do the four streams hold?</em></td>
@@ -595,7 +607,7 @@ slow plain-PyTorch path for the linear-attention layers.</p>
 </tbody>
 </table>
 <hr />
-<h2>6. Results (12 to 14 December)</h2>
+<h2>6. Results (12 to 26 December)</h2>
 <h3>6.1 The fit, and a check of the pipeline</h3>
 <ul>
 <li><strong>Qwen 4 lens:</strong> 100 WikiText prompts of 64 tokens, 256 backward passes each, run as a chain
@@ -676,7 +688,9 @@ mix the 4 streams with the model's own mixer, then decode).</p>
 <li>In the middle layers, the J-lens sees the coming word <strong>4 times more often</strong> than the logit lens.</li>
 <li>In the last layers the logit lens wins. At layer 39 it is exactly the model's output (98.1%),
   while the J-lens gets about 75%: an average Jacobian cannot copy the mixer, which is not
-  linear. This matches Anthropic: the J-lens is for the middle, not the end.</li>
+  linear. That the J-lens is for the middle, not the end, matches Anthropic.</li>
+<li>One difference: Anthropic reports the J-lens as the <em>worse</em> predictor of the next word through most of the
+  network. Ours is better up to the last third. We compared top words, not KL, their main measure.</li>
 <li>The 32, 70 and 100 prompt lenses score within 0.4 points of each other.</li>
 <li>Fact prompts: "Paris" appears from layer 32; "euros" at 32 to 36; "Celsius" and "masculine" at 32.</li>
 </ul>
@@ -853,6 +867,482 @@ model's log-probability of the right answer drops. A direction the model really 
 sets, but not cleanly: typo, spider and the multihop ablation favour the scrambled lens. Caveats:
 one scrambled lens with one shuffle; his models and prompt counts differ from ours (he used 25
 prompts); 32 to 107 items per set.</p>
+<h3>6.5 Swapping the hidden word in two-step questions (<code>swap_eval.py</code>)</h3>
+<p>"The capital of the country where Lyon is located is": the model must think "France", which is never
+written. We swap France for Italy inside the model and check whether it now says Rome. First 30 of
+Anthropic's 90 questions, counting only those the model answers correctly without a swap.</p>
+<p>Our first swap code was wrong: it traded the current amounts at every layer, so each layer undid the
+one before. Now every layer aims for the traded amounts of a normal run.</p>
+<p>New answer given (normal strength / double strength):</p>
+<table>
+<thead>
+<tr>
+<th>Layers</th>
+<th>Qwen3.5-4B, 22 counted</th>
+<th>Qwen 4, 15 counted</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>middle (4B: 10 to 20, Qwen 4: 13 to 25)</td>
+<td>10 / <strong>13</strong></td>
+<td>0 / 3</td>
+</tr>
+<tr>
+<td>late (16 to 26, 22 to 34)</td>
+<td><strong>13</strong> / 10</td>
+<td>0 / 4</td>
+</tr>
+<tr>
+<td>wide (4 to 26, 6 to 34)</td>
+<td><strong>13</strong> / 10</td>
+<td>0 / <strong>5</strong></td>
+</tr>
+<tr>
+<td>the paper's workspace range (12 to 29, 15 to 36)</td>
+<td><strong>13</strong> / 10</td>
+<td>0 / 4</td>
+</tr>
+<tr>
+<td>control: unrelated word, wide and paper range</td>
+<td>0 to 3</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The 4B model reaches 59%, in line with the 54 to 70% reported elsewhere (section 2.5).</li>
+<li>At normal strength Qwen 4 never starts its reply with the new answer. Once it says " called Ottawa", the
+  wanted answer in second place, which this score misses. At double strength it reaches 5 of 15.</li>
+<li><strong>Double strength does damage.</strong> The control row counts only the new answer, which hides this: with the
+  unrelated word at double strength, the right old answer is gone from the reply in 12 of 15 questions (wide) and
+  9 of 15 (paper range), about as often as with the real swap (12 and 11). So a lost old answer proves nothing;
+  only the arrival of the new one counts.</li>
+<li>With the paper's range at double strength, 5 of Qwen 4's failures named the new word itself (for example
+  Canada or Newton). Our guess: its directions partly mean "say this word".</li>
+<li>Difference from Anthropic's test: their 54 to 70% use linear probes. With lens directions, as we do, they
+  report 60% on these 90 questions. That is the fair comparison.</li>
+<li><strong>Open doubt:</strong> the direction "Italy minus France" already points partly at "Italian minus French" (cosine
+  0.89). Part of the effect may be a direct push on the answer instead of reasoning with the new word.
+  Tested later, see section 6.8.</li>
+</ul>
+<h3>6.6 Can the model report its J-space? (<code>report_tests.py</code>)</h3>
+<p>Two of Anthropic's tests, edited over the paper's workspace range. "Report" means that the model can
+say what is there; it says nothing about experience.</p>
+<p><strong>Think of a sport.</strong> "Think of a sport. Answer in one word." Just before the answer, we swap the
+word it chose for another one that was not in its top 10.</p>
+<table>
+<thead>
+<tr>
+<th>New word is the top answer</th>
+<th>Qwen3.5-4B, 76 swaps</th>
+<th>Qwen 4, 18 swaps</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>before</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>normal strength</td>
+<td>80%</td>
+<td>33%</td>
+</tr>
+<tr>
+<td>double strength</td>
+<td><strong>88%</strong></td>
+<td><strong>78%</strong></td>
+</tr>
+<tr>
+<td>control: a word of another kind, double strength</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+</tbody>
+</table>
+<p>Anthropic's 88% counts the new word in the top 5, not on top. By that measure Qwen 4 reaches 16 of 18 at normal
+strength and 18 of 18 at double. Four of the 18 come from "think of a river", where it answered "Flow".</p>
+<p>The lens shows the chosen word in its top 3 before it is said, in all 14 categories on the 4B and all
+12 counted on Qwen 4 (two did not fit the test: their words are not single tokens).</p>
+<p><strong>Injected thoughts.</strong> We tell the model that a thought may have been planted, add one word's direction
+while it reads the question, and start its reply with "Yes, I detect an injected thought. The thought
+is about". Rank of the planted word at that spot:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Qwen3.5-4B, 25 words</th>
+<th>Qwen 4, 10 words</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>top answer</td>
+<td>0</td>
+<td>0</td>
+</tr>
+<tr>
+<td>reached the top 5</td>
+<td>0</td>
+<td>3</td>
+</tr>
+<tr>
+<td>median rank, nothing planted</td>
+<td>3633</td>
+<td>1808</td>
+</tr>
+<tr>
+<td>median rank, best single strength</td>
+<td>508</td>
+<td>82</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Neither model reports the word. Qwen 4 nearly always says "apple", planted or not.</li>
+<li>It is a general push, not a report: on Qwen 4 the word rises about 50 times at the naming spot, but
+  about 300 times at the start of the reply, where it does not belong (medians).</li>
+<li>Planting the form with a leading space gives the same picture. When we do not start the reply, both
+  models say that they detect nothing or cannot detect such things.</li>
+</ul>
+<p><strong>Weaker pushes, tried on 26 December</strong> (Qwen 4, 20 new words, 5 lower strengths): the planted word is still never named
+first, and it reaches the top 5 in at most 10%. The push does arrive: the word rises more than all other concept words
+in 20 of 20 cases, but again more at the start of the reply than at the naming spot.</p>
+<p>Limits: small samples and one layer range. Anthropic saw reports on much larger models.</p>
+<h3>6.7 How many of the paper's findings replicate? (24 to 26 December)</h3>
+<p>We split the paper into 56 separate findings (the split is ours) and test them one by one on Qwen 4, on the
+laptop. For each test the pass and fail rule is written down before the run, and each result is
+recounted afterwards from the raw rows. Two or more controls run beside every edit, mostly:</p>
+<ul>
+<li><strong>shuffled twin:</strong> the same change with its numbers shuffled, so the same size without the meaning</li>
+<li><strong>unrelated word:</strong> a swap to a word that has nothing to do with the question</li>
+<li><strong>answer part removed:</strong> the same change without the part that points straight at the old and new answers</li>
+</ul>
+<p>Normal strength is a plain trade of the two words. Double strength pushes twice as far.</p>
+<table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Findings</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>replicated</td>
+<td>3</td>
+</tr>
+<tr>
+<td>partly</td>
+<td>13</td>
+</tr>
+<tr>
+<td>failed</td>
+<td>6</td>
+</tr>
+<tr>
+<td>not tried yet</td>
+<td>16</td>
+</tr>
+<tr>
+<td>not possible here (other models, training, or tools we do not have)</td>
+<td>18</td>
+</tr>
+</tbody>
+</table>
+<p>The 22 findings judged so far:</p>
+<table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Result</th>
+<th>In short</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Swapping the chosen item changes the report</td>
+<td>replicated</td>
+<td>new word in the top 5 in 16 of 18 swaps at normal strength, 18 of 18 at double (6.6)</td>
+</tr>
+<tr>
+<td>Other languages pass through English words that can be swapped</td>
+<td>replicated</td>
+<td>at double strength; not shown that English is special (6.9)</td>
+</tr>
+<tr>
+<td>Few prompts are enough to fit a lens</td>
+<td>replicated</td>
+<td>32, 70 and 100 prompts score the same (6.3); fewer not tested</td>
+</tr>
+<tr>
+<td>The lens shows the chosen item before it is said</td>
+<td>partly</td>
+<td>in the top 3 in 12 of 12 categories; order of the list not measured</td>
+</tr>
+<tr>
+<td>Told to think about X, X enters the lens</td>
+<td>partly</td>
+<td>clear for categories, not for sums (6.11)</td>
+</tr>
+<tr>
+<td>"Ignore X" lowers X, a mention primes it</td>
+<td>partly</td>
+<td>both seen; "ignore" is not shown to stay above zero (6.11)</td>
+</tr>
+<tr>
+<td>Hidden middle steps show in the lens</td>
+<td>partly</td>
+<td>better than the logit lens, close to the scrambled lens (6.4)</td>
+</tr>
+<tr>
+<td>Swapping the middle step changes the answer</td>
+<td>partly</td>
+<td>28% of our own questions, against 60% in the paper (6.8)</td>
+</tr>
+<tr>
+<td>The planned rhyme is in the lens</td>
+<td>partly</td>
+<td>reading only, too close to call (6.4)</td>
+</tr>
+<tr>
+<td>One swapped vector works in many kinds of question</td>
+<td>partly</td>
+<td>countries 59%, all kinds 21% (6.8)</td>
+</tr>
+<tr>
+<td>Removing the J-space breaks two-step answers, not plain text</td>
+<td>partly</td>
+<td>true by our rule, but the reason is not shown (6.10)</td>
+</tr>
+<tr>
+<td>A few unrelated words are held, a category loads as a whole</td>
+<td>partly</td>
+<td>about 2 words above control, not 6 (6.11)</td>
+</tr>
+<tr>
+<td>A new category pushes out the old one</td>
+<td>partly</td>
+<td>the category changes; no stock of words seen (6.11)</td>
+</tr>
+<tr>
+<td>Two concepts share the space, a concept and a sum do not</td>
+<td>partly</td>
+<td>both pairs weaken each other, the sum more (6.11)</td>
+</tr>
+<tr>
+<td>J-lens reads middle steps better than the logit lens</td>
+<td>partly</td>
+<td>on 5 of 6 sets (6.4)</td>
+</tr>
+<tr>
+<td>J directions are more causal than logit directions</td>
+<td>partly</td>
+<td>stronger by about 11%, but no more changed answers (6.8)</td>
+</tr>
+<tr>
+<td>A planted thought is reported when asked</td>
+<td>failed</td>
+<td>never named first, at any strength (6.6)</td>
+</tr>
+<tr>
+<td>A language swap changes facts, not text continuation</td>
+<td>failed</td>
+<td>the facts mostly do not follow (6.9)</td>
+</tr>
+<tr>
+<td>Three regions, with a workspace from 38% depth</td>
+<td>failed</td>
+<td>no such start seen with two curves (6.10)</td>
+</tr>
+<tr>
+<td>About 25 words active at once</td>
+<td>failed</td>
+<td>with a measure that does not suit four streams (6.10)</td>
+</tr>
+<tr>
+<td>The J part is at most 10% of the state</td>
+<td>failed</td>
+<td>same run, same caveat (6.10)</td>
+</tr>
+<tr>
+<td>The J-lens predicts the next word worse than the logit lens</td>
+<td>failed</td>
+<td>the opposite in the middle layers (6.3)</td>
+</tr>
+</tbody>
+</table>
+<p>"Failed" means that our version of the test did not show it on this model. It does not show that the paper is
+wrong about Claude.</p>
+<h3>6.8 Swapping the hidden word, a closer look</h3>
+<p><strong>A larger set of our own questions</strong> (<code>two_step_swaps.py</code>, 258 questions of 22 kinds, double strength, layers 15 to 36).
+Every question gets two different swaps, so we can ask whether the model moves to the <em>right</em> new answer.</p>
+<ul>
+<li>The new answer is given in 28% and 26% of the questions. Both controls: 0%. The paper reports 60%.</li>
+<li>The push towards the right answer is larger than towards the other swap's answer in all 19 kinds that have 5 or
+  more questions (mean +5.59 in log-probability, 90% interval 5.20 to 5.96).</li>
+<li>Without the answer part, 48% of that push is left. This differs a lot by kind: calling codes keep all of it, capitals 17%,
+  languages 6%.</li>
+<li>So the open doubt in 6.5 is partly right. Much of the effect is a direct push on the answer, most of all for
+  questions like Lyon and France, but not all of it.</li>
+</ul>
+<p><strong>Only the asked fact</strong> (<code>asked_or_not.py</code>, 41 questions). Does the new word bring all its facts along? The asked
+fact moves by +8.34, the same fact when another one is asked by +3.62, and when nothing is asked by +2.67. Without the
+answer part: +3.92, +0.60 and +0.38. So mostly the asked fact reaches the output. Of the unasked effect of the whole
+swap, about three quarters (2.67 of 3.62) also appears with no question at all.</p>
+<p><strong>One swap, many kinds of question</strong> (<code>many_functions.py</code>, 116 swaps): 21% work, controls 0%. Countries 59%, months 19%,
+animals and numbers 0%. Without the answer part only 4 of 116 work, so this is mostly a direct push on the answer.</p>
+<p><strong>J-lens against logit lens directions</strong> (<code>logit_large_set.py</code>, 122 questions, equal length): the J direction pushes
+about 11% harder (90% interval 8 to 14%). It does not change more answers (22% against 24%).</p>
+<p><strong>Which layers?</strong> No window of 8 layers was shown to be better than the paper's range (<code>swap_layer_scan.py</code>, 21 questions).</p>
+<p><strong>A swap at one layer</strong> (<code>one_layer_swap.py</code>, 21 English word questions, normal strength; our own question, not in the paper).
+If we swap the hidden word at a single layer, do later layers undo it?</p>
+<table>
+<thead>
+<tr>
+<th>Swap at layer</th>
+<th>Change left 4 layers later (1.00 = all of it)</th>
+<th>New answer on top</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>28</td>
+<td>1.18</td>
+<td>0 of 16</td>
+</tr>
+<tr>
+<td>31</td>
+<td>0.98</td>
+<td>1 of 20</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The change stays: no later layer takes it back.</li>
+<li>Yet after the swap at 28 the old word can be read again by layer 32. Later layers go on writing it almost
+  as if nothing had happened: from layer 28 to 31 its lead normally grows by 4.67, after the swap by 4.60.</li>
+<li>After the swap at 31 the old word returns only partly: ahead of the new one in at most 12 of 21 questions.</li>
+<li>So at layer 28 the word we see is not the only source of what is written later. Whether the finished word
+  works as a memory is not settled.</li>
+</ul>
+<h3>6.9 Languages</h3>
+<p><strong>English words behind other languages</strong> (<code>english_words.py</code>, 21 questions such as the opposite of "big" asked in another
+language). We swap the English word for the answer and look at the foreign answer.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Normal strength</th>
+<th>Double strength</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the model says the new foreign answer</td>
+<td>33%</td>
+<td>57%</td>
+</tr>
+<tr>
+<td>the same, answer part removed</td>
+<td>10%</td>
+<td>38%</td>
+</tr>
+<tr>
+<td>both controls</td>
+<td>0%</td>
+<td>0%</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Swapping the English word changes the foreign answer, at double strength. That passes our rule.</li>
+<li>It is not shown that English is special: a third language did worse, but the test was too small to be sure (p 0.03).</li>
+<li>Uneven: "down" and "far" are 8 of the 21 questions. They give 2 of the 12 hits at double strength and none at normal.</li>
+</ul>
+<p><strong>Swapping the language itself</strong> (<code>language_swap.py</code>, 8 passages, double strength). Asked to name the language, the model names
+the new one in 8 of 8, but that is the swapped word itself. An author of that language follows in 2 of 7 and "hello" in
+3 of 8, where we needed half. At normal strength: 0 of 15. Continuing the text stays in the old language in 7 of 7. As the
+facts mostly do not follow, this shows no contrast between tasks.</p>
+<h3>6.10 The shape of the workspace</h3>
+<p><strong>Where does it start?</strong> (<code>workspace_layers.py</code>) Claude's workspace starts at 38% of the depth. We do not see that start in
+Qwen 4 with the two curves we measured (how peaked the readout is, and how long a word stays on top). From about layer
+24 a word does stay slightly longer, confirmed on 12 new texts, but the effect is small (about 3% against 1%) and mostly
+the next word. This does not show that Qwen 4 has no workspace.</p>
+<p><strong>How many words at once?</strong> (<code>active_words.py</code>) The paper finds about 25. We find 1 to 2 against random directions. Not
+replicated with this measure, which does not suit a model with four streams: from layer 25 on, one stream holds 83 to
+89% of the state and the lens gives it almost no weight. Only 4 to 6% of the state lies where the lens can see. So
+this does not mean that few words are active.</p>
+<p><strong>Removing the J-space</strong> (<code>remove_jspace.py</code>, 40 two-step questions, the paper's own edit)</p>
+<table>
+<thead>
+<tr>
+<th>Still right</th>
+<th>Paper's edit</th>
+<th>Answer's own direction kept</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>two-step question</td>
+<td>15%</td>
+<td>92%</td>
+</tr>
+<tr>
+<td>same question with the hidden step given</td>
+<td>50%</td>
+<td></td>
+</tr>
+<tr>
+<td>plain text, next word unchanged</td>
+<td>50%</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The edit stops the model from giving the answer first. We cannot say that it breaks reasoning: in 7 of the 34 failures the
+model writes "not" and then the right answer, plain text suffers too, and questions whose hidden word was never removed fail as well.
+An earlier run with number answers in the mix did not pass the rule.</p>
+<p><strong>What do the four streams hold?</strong> (<code>four_streams.py</code>, exploratory; the paper has no such test) All four hold something of
+the hidden word, streams 2 and 4 only a trace. Stream 3 shows it better than all four together. For swaps, streams 1, 3 and 4 each work alone;
+no single stream is the main carrier.</p>
+<h3>6.11 Holding and controlling thoughts</h3>
+<p><strong>Told to think about X while copying a sentence</strong> (<code>think_about.py</code>, 24 targets). How often X becomes the lens's top word:</p>
+<table>
+<thead>
+<tr>
+<th>Instruction</th>
+<th>X on top</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>none</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>ignore X</td>
+<td>8%</td>
+</tr>
+<tr>
+<td>X only mentioned</td>
+<td>42%</td>
+</tr>
+<tr>
+<td>focus on X</td>
+<td>54%</td>
+</tr>
+</tbody>
+</table>
+<p>It is clear for categories (focus 83%), not for sums (25%). "Focus" is not shown to beat a bare mention, which the paper also
+finds to be almost as strong.</p>
+<p><strong>Two tasks at once</strong> (<code>two_tasks.py</code>). Holding two tasks weakens both, more with a sum than with a second concept. How often
+both show together, against what we would expect if they did not disturb each other: two concepts 0.24 against 0.58, a concept
+and a sum 0.05 against 0.56.</p>
+<p><strong>Lists of words</strong> (<code>list_capacity.py</code>, <code>list_second_run.py</code>). Of 40 unrelated words the lens shows about 2 more than chance, not 6, and
+the number does not grow with the list. With words of one family, the lens lights up the whole family, also words that were never
+in the list. When the list switches to a new family, the old one is gone within 5 words.</p>
 <hr />
 <h2>7. Glossary</h2>
 <table>
@@ -914,6 +1404,14 @@ prompts); 32 to 107 items per set.</p>
 <tr>
 <td>settling</td>
 <td>how much the lens still changes as prompts are added</td>
+</tr>
+<tr>
+<td>shuffled twin</td>
+<td>control edit: the same numbers in a random order, so the same size without the meaning</td>
+</tr>
+<tr>
+<td>answer part</td>
+<td>the part of a swap that points straight at the old and new answers</td>
 </tr>
 </tbody>
 </table>

@@ -62,6 +62,9 @@ loses clearly on the sixth (typos). Swapping concepts works part of the time on 
 double strength: 4 of 15 two-step questions, and 14 of 18 "think of a sport" style swaps. The small
 Qwen3.5-4B does better. Details: [docs/report.md](docs/report.md), section 6.
 
+**Does Anthropic's paper replicate on Qwen 4?** Of 56 findings: 3 replicated, 13 partly, 6 failed, 16 not
+tried yet, 18 not possible here. The list is in section 6.7 of the report.
+
 ## Quick start (laptop)
 
 ```bash
@@ -108,6 +111,14 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `src/play.py` | read / steer / swap on the laptop |
 | `src/swap_eval.py` | Anthropic's two-step questions: does swapping the hidden word change the answer? |
 | `src/report_tests.py` | can the model report its J-space? "Think of a sport" and injected thoughts |
+| `src/experiment_tools.py` | shared pieces of the paper tests below: controls, recorded changes, statistics |
+| `src/two_step_swaps.py`, `asked_or_not.py`, `many_functions.py`, `swap_layer_scan.py`, `where_it_acts.py`, `trim_control.py` | swap tests on two-step and other questions (report 6.8) |
+| `src/j_against_logit.py`, `logit_large_set.py` | J-lens against logit lens directions (6.8) |
+| `src/one_layer_swap.py` | swap at one layer: does the old word come back? (6.8) |
+| `src/english_words.py`, `language_swap.py` | language tests (6.9) |
+| `src/workspace_layers.py`, `active_words.py`, `remove_jspace.py`, `four_streams.py` | shape of the workspace (6.10) |
+| `src/think_about.py`, `two_tasks.py`, `list_capacity.py`, `list_second_run.py` | holding and controlling thoughts (6.11) |
+| `tests/test_paper_tests.py` | the paper tests on made-up models (slow; its checks can be run one by one) |
 | `tests/test_swap.py` | the swap and the planted thought, on made-up numbers (no model needed) |
 | `tests/test_gguf_session.py` | llama.cpp layers equal PyTorch's (laptop) |
 | `tests/test_rect_fit.py` | our fit equals Anthropic's on a normal model (laptop) |
