@@ -26,6 +26,7 @@ import concept_parts  # noqa: E402
 import english_words  # noqa: E402
 import experiment_tools  # noqa: E402
 import four_streams  # noqa: E402
+import ignition  # noqa: E402
 import j_against_logit  # noqa: E402
 import list_capacity  # noqa: E402
 import list_second_run  # noqa: E402
@@ -2057,6 +2058,71 @@ def check_strategy_from_other():
     print("ok    strategy from the other prompt: matching, the ceiling, goals, equal lengths, the rule")
 
 
+class MixModel(ConceptModel):
+    """Keeps the last token's state. The word's own table is read up to layer 2. snaps: from which layer on it moves
+    to the nearest country (None: never)."""
+
+    def __init__(self, lens, snaps):
+        super().__init__(lens, "lens")
+        self.snaps = snaps
+        pairs, _ = ignition.material()
+        self.words = np.stack([self.word(a) for a, _ in pairs])
+
+    def word(self, name):
+        return np.random.default_rng(self.tokenize(" " + name)[0]).normal(size=256).astype(np.float32)
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens, states = self.tokenize(prompt), {}
+        word = self.word(self.piece(tokens[-1]).strip())
+        h = np.zeros((len(tokens), 256), np.float32)
+        for layer in range(40):
+            h = h.copy()
+            if layer <= 2:
+                h[-1] += word / 3
+            elif self.snaps and layer >= self.snaps:
+                near = self.words @ h[-1] / 20
+                h[-1] = (np.exp(near - near.max()) / np.exp(near - near.max()).sum()) @ self.words
+            if layer in (edits or {}):
+                h = np.asarray(edits[layer](h, np.arange(len(tokens))))
+            states[layer] = h
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=np.zeros(1500), new_tokens=[], text="", extra={})
+
+
+def check_ignition():
+    """Where may we mix? And a model that snaps at layer 15, one that snaps late, one that never does."""
+    ig, lens, old_root, texts = ignition, ConceptLens(), report_tests.ROOT, {}
+    pairs, sentences = ig.material()
+    assert len(pairs) == 12 and len(sentences) == 10 and all(sum(c in p for p in pairs) == 2 for c, _ in pairs)
+    line = np.array(ig.MIXES)
+    assert np.isclose(ig.reached(line, .9) - ig.reached(line, .1), .8) and np.isclose(ig.reached((line > .5) * 1., .5), .525)
+    for snaps in (15, 26, None):
+        model = MixModel(lens, snaps)
+        errors = ig.find_start(model, "It came from", "France", "Germany")
+        assert ig.start_layer(errors) == 2 and errors[1] > 1e-3, errors
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                trials, readings = report_tests.Trials("run"), report_tests.Trials("read")
+                ig.run_all(model, 2, trials)
+                before = model.runs
+                ig.run_all(model, 2, trials)
+                assert model.runs == before, "a finished test must not run anything again"
+                if snaps == 15:
+                    ig.read(lens, model, trials, readings)
+                printed.truncate(0), printed.seek(0)
+                ig.summary(trials.rows[:-1], [], 2)
+                assert "RULE" not in printed.getvalue() and "WIDTH" not in printed.getvalue()
+                ig.summary(trials.rows, readings.rows, 2)
+                texts[snaps] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    assert "RULE: REPLICATES" in texts[15] and "the paper's reading" in texts[15], texts[15]
+    assert "RULE: PARTLY: it snaps, but" in texts[26] or "RULE: FAILED" in texts[26], texts[26]
+    assert "RULE: FAILED" in texts[None], texts[None]
+    print("ok    ignition: where to mix, widths, the middle, the onset, saving, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -2921,6 +2987,7 @@ def main():
     check_rhyme_swap()
     check_repeat_switch()
     check_strategy_from_other()
+    check_ignition()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
