@@ -18,7 +18,9 @@ the difference between the two groups counts.
   PARTLY (the most it can give), at LIGHT or at STRONG: the mean fall of the 4 deep tasks is at least 25 points above
   that of the 4 shallow ones, p < 0.01 (items shuffled between the groups, 10000 times), at least 3 deep tasks fall more
   than every shallow one but one, and TWIN costs at most 10 points on average.  FAILED: else.
-  CANNOT BE JUDGED: under 15 items in more than one task, or STRONG costs every task 80 points or more while LIGHT costs none
+  Added in the review, before any run: the difference must also be 25 points against odd one out and passage alone (a broken
+  model still gets half of the two-answer tasks right), and 25 points larger than the same difference under TWIN.
+  CANNOT BE JUDGED: under 15 items in more than one task or under 5 in any, or STRONG costs every task 80 points or more while LIGHT costs none
   more than 10.
 Wording: "tasks whose answer must be produced suffer more than tasks whose answer is there".
 
@@ -43,6 +45,7 @@ from two_step_normal import load_items
 
 DATA = report_tests.ROOT / "data" / "small_tasks.json"
 LIGHT, STRONG, WANTED, FEWEST, TOP, SEED = range(15, 22), range(15, 37), 20, 15, 10, 2
+OPEN = ("odd one out", "passage")            # shallow tasks with more than two possible answers
 VERSIONS, NAME, MOST_PER_KIND = ("light", "strong", "twin"), "small_tasks_qwen4", 4
 
 
@@ -146,6 +149,8 @@ def judge(rows, shallow, deep):
     by = {v: falls(rows, tasks, v) for v in VERSIONS}
     if sum(len(by["light"][t]) < FEWEST for t in tasks) > 1:
         return "CANNOT BE JUDGED: too few right answers in more than one task", {}
+    if min(len(by["light"][t]) for t in tasks) < 5:
+        return "CANNOT BE JUDGED: a task with under 5 right answers", {}
     mean = {v: {t: by[v][t].mean() for t in tasks} for v in VERSIONS}
     if min(mean["strong"].values()) >= 0.8 and max(mean["light"].values()) <= 0.1:
         return "CANNOT BE JUDGED: strong breaks everything, light nothing", {}
@@ -154,8 +159,10 @@ def judge(rows, shallow, deep):
         difference, p = group_difference(by[v], deep, shallow), shuffled_p(by[v], deep, shallow)
         second = sorted(mean[v][t] for t in shallow)[-2]
         above = sum(mean[v][t] > second for t in deep)
-        numbers[v] = {"difference": difference, "p": p, "deep tasks above all shallow ones but one": above}
-        if difference >= 0.25 and p < 0.01 and above >= 3 and twin <= 0.10:
+        open_only = group_difference(by[v], deep, OPEN)
+        beyond_twin = difference - group_difference(by["twin"], deep, shallow)
+        numbers[v] = {"difference": difference, "against the open tasks": open_only, "beyond twin": beyond_twin, "p": p, "deep tasks above all shallow ones but one": above}
+        if min(difference, open_only, beyond_twin) >= 0.25 - 1e-9 and p < 0.01 and above >= 3 and twin <= 0.10:
             passed.append(v)
     numbers["twin costs"] = twin
     return (f"PARTLY: deep tasks suffer more, at {' and '.join(passed)}" if passed else "FAILED"), numbers
@@ -170,6 +177,9 @@ def summary(rows, shallow, deep):
     for group, tasks in (("shallow", shallow), ("deep", deep)):
         for t in tasks:
             print(f"  {t:<15}{len(by['light'][t]):>5}  " + "  ".join(f"{100 * by[v][t].mean():>6.0f}" if len(by[v][t]) else "     -" for v in VERSIONS) + f"  {group}")
+    for t, answers in (("sentiment", ("positive", "negative")), ("acceptable", ("yes", "no"))):
+        used = [r["answer"] for r in rows if r.get("task") == t and "skip" not in r]
+        print(f"  counted in {t}: " + ", ".join(f"{a} {used.count(a)}" for a in answers))
     result, numbers = judge(rows, shallow, deep)
     for k, v in numbers.items():
         print(f"  {k}: " + (", ".join(f"{a} {b:.3g}" for a, b in v.items()) if isinstance(v, dict) else f"{v:.0%}"))
