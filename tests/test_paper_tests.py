@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import tempfile
+import zlib
 from argparse import Namespace
 from pathlib import Path
 
@@ -45,6 +46,7 @@ import repeat_switch  # noqa: E402
 import report_tests  # noqa: E402
 import rhyme_swap  # noqa: E402
 import line_length  # noqa: E402
+import name_templates  # noqa: E402
 import scenario_reading  # noqa: E402
 import search_results  # noqa: E402
 import small_tasks  # noqa: E402
@@ -2431,6 +2433,73 @@ def check_scenario_reading():
     print("ok    scenario reading: nothing changed, the count, the rule")
 
 
+class NameModel(ConceptModel):
+    """Holds each name as a random direction, and answers a question from the name it holds. knows: do texts bring it up?"""
+
+    def __init__(self, lens, pairs, knows=True):
+        super().__init__(lens, "lens")
+        self.knows, self.sides = knows, [s for p in pairs for s in p["names"]]
+        V = np.random.default_rng(5).normal(size=(len(self.sides), 256))
+        self.V = (V / np.linalg.norm(V, axis=1, keepdims=True)).astype(np.float32)
+
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+        self.runs += 1
+        tokens = self.tokenize(prompt)
+        asked = next((i for i, s in enumerate(self.sides) if prompt.startswith(s["question"])), None)
+        about = asked if asked is not None else int(re.search(r"Thing (\d+)x", prompt)[1])
+        noise = np.random.default_rng(zlib.crc32(prompt.encode())).normal(size=(len(tokens), 256)).astype(np.float32) * 0.03
+        h = noise + (4 * self.V[about] if asked is not None or self.knows else 0)
+        states, moved = {}, 0
+        for l in range(40):
+            states[l] = h.astype(np.float32)
+            if l in (edits or {}):
+                after = np.asarray(edits[l](states[l], np.arange(len(tokens))))
+                assert np.allclose(after[0], states[l][0]), "the first token must never be edited"
+                moved = after[-1]                       # the last edited layer decides
+        held = int(np.argmax(self.V @ (moved if edits else h[-1])))
+        answer = self.sides[held]["answer"]
+        scores = np.zeros(1500, np.float32)
+        scores[self.tokenize(" " + answer)[0]] = 9
+        return Namespace(prompt_tokens=tokens, residuals=states, first_logits=scores, new_tokens=[1, 2], text=f" {answer}.")
+
+
+def check_name_templates():
+    """Whitening, choosing the pairs, the gate and the swaps, on made-up models that do or do not know the names."""
+    nt, lens, old_root = name_templates, ConceptLens(), report_tests.ROOT
+    rng = np.random.default_rng(0)
+    D, X = rng.normal(size=(3, 12)), rng.normal(size=(7, 12))
+    assert np.allclose(nt.whitened(D, X), D @ np.linalg.inv(X.T @ X / 7 + (X ** 2).sum() / 84 * np.eye(12)))
+    pairs, texts, old_texts = nt.material(), {}, nt.texts
+    rows = [{"id": s["name"], "wrong": s["name"] == "Vermeer" and "x"} for p in pairs for s in p["names"]]
+    chosen = nt.usable_pairs(rows)
+    assert len(chosen) == 10 and 7 not in chosen and sum(pairs[i]["kind"] == "place" for i in chosen) == 6
+    pairs = [pairs[i] for i in chosen]
+    names = [s["name"] for p in pairs for s in p["names"]]
+    nt.texts = lambda: {n: [f"Thing {i}x of kind {j}" for j in range(nt.TEXTS)] for i, n in enumerate(names)}
+    for knows in (True, False):
+        model = NameModel(lens, pairs, knows)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            report_tests.ROOT = Path(folder)
+            try:
+                reading, gate, results = (report_tests.Trials(x) for x in ("texts", "gate", "swaps"))
+                nt.read(model, reading, pairs)
+                nt.build(names, gate)
+                assert nt.gate_passes(gate.rows[0]) == knows, gate.rows
+                if knows:
+                    nt.swaps(model, lens, results, pairs)
+                printed.truncate(0), printed.seek(0)
+                nt.summary(gate.rows[0], results.rows[:-1])
+                assert not knows or "RULE" not in printed.getvalue()
+                nt.summary(gate.rows[0], results.rows)
+                texts[knows] = printed.getvalue()
+            finally:
+                report_tests.ROOT = old_root
+    nt.texts = old_texts
+    assert "RULE: PARTLY" in texts[True] and "templates 20 of 20" in texts[True], texts[True]
+    assert "RULE: CANNOT BE JUDGED" in texts[False], texts[False]
+    print("ok    name templates: whitening, pairs, gate, swaps, the rule")
+
+
 def check_arithmetic_order():
     """Made-up ranks: steps that arrive in calculation order, in text order, or not at all."""
     problems = arithmetic_order.draw()
@@ -3302,6 +3371,7 @@ def main():
     check_small_tasks()
     check_line_length()
     check_scenario_reading()
+    check_name_templates()
     check_arithmetic_order()
     check_middle_before_answer()
     check_trim_control()
