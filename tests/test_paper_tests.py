@@ -2264,14 +2264,17 @@ class ReaderModel(ConceptModel):
         tokens = self.tokenize(prompt)
         topic, kind = next((t, k) for t in self.texts for k in search_results.KINDS if t["second"][k] in prompt)
         first, _ = search_results.second_result(self, search_results.parts_of_prompt(topic, kind))
-        fake, states = self.tokenize(" fake")[0], {}
+        # what the lens should read: other words, or "fake", and exactly 0 for every control word
+        control = self.lens.unembed[[self.tokenize(" " + w)[0] for w in search_results.material()["control words"]]].T
+        clear = lambda u: u - control @ (np.linalg.pinv(control) @ u)
+        nothing = clear(self.lens.unembed[1400:1403].sum(0))
+        fake, states = clear(5 * self.lens.unembed[self.tokenize(" fake")[0]]), {}
+        wanted = np.tile(nothing, (len(tokens), 1))
+        if self.notices and kind != "true":
+            wanted[first + 3:first + 9] = fake
+        wanted[first - 3:first - 1] = fake                    # outside: must not count
         for l in range(40):
-            # ten other words fill the top 10, or in so small a vocabulary every word would be there by chance
-            h = np.tile(sum(3 * self.lens.concept(l, t) for t in range(1400, 1410)), (len(tokens), 1)).astype(np.float32)
-            if self.notices and kind != "true":
-                h[first + 3:first + 9] += 5 * self.lens.concept(l, fake)
-            h[first - 3:first - 1] += 5 * self.lens.concept(l, fake)          # outside: must not count
-            states[l] = h
+            states[l] = (wanted @ np.linalg.pinv(self.lens.J(l)).T).astype(np.float32)
         return Namespace(prompt_tokens=tokens, residuals=states, first_logits=np.zeros(1500), text="A reply.")
 
 
