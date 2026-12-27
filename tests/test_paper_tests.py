@@ -2371,15 +2371,18 @@ def check_small_tasks():
     assert "RULE: PARTLY: deep tasks suffer more, at light and strong" in texts[4], texts[4]
     assert "RULE: FAILED" in texts[8] and "RULE: FAILED" in texts[0], (texts[8], texts[0])
 
-    def made_up(wrong, twin):
+    def made_up(wrong, twin, lost=" other"):
         """20 items per task; wrong, twin: {task: how many are wrong}"""
-        return [{"task": t, "light": {"right": True}, "strong": {"right": i >= wrong[t]}, "twin": {"right": i >= twin.get(t, 0)}}
+        reply = lambda right: {"right": right, "text": " word" if right else lost}
+        return [{"task": t, "light": reply(True), "strong": reply(i >= wrong[t]), "twin": reply(i >= twin.get(t, 0))}
                 for t in tasks for i in range(20)]
     broken = {**dict.fromkeys(deep, 19), "sentiment": 9, "acceptable": 9, "odd one out": 18, "passage": 18}
     only_deep = {**dict.fromkeys(deep, 6), **dict.fromkeys(shallow, 0)}
     assert st.judge(made_up(broken, {}), shallow, deep)[0] == "FAILED", "a broken model must not pass"
     assert st.judge(made_up(only_deep, {}), shallow, deep)[0].startswith("PARTLY")
     assert st.judge(made_up(only_deep, dict.fromkeys(deep, 4)), shallow, deep)[0] == "FAILED", "the twin does most of it"
+    assert st.judge(made_up(only_deep, {}, " ______."), shallow, deep)[0] == "FAILED", "only the form of the reply is lost"
+    assert [st.no_word(t) for t in (" ___?", ":\nA. Cat", " what?", " important to", " dog.", " Paris")] == [True] * 4 + [False] * 2
     few = [r for r in made_up(only_deep, {}) if r["task"] != deep[0]]
     assert st.judge(few, shallow, deep)[0].startswith("CANNOT BE JUDGED: a task")
     print("ok    small tasks: items, turns, the edits, the twin, saving, the rule")

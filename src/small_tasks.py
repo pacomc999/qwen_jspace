@@ -21,6 +21,9 @@ the difference between the two groups counts.
   than every shallow one but one, and TWIN costs at most 10 points on average.  FAILED: else.
   Added in the review, before any run: the difference must also be 25 points against odd one out and passage alone (a broken
   model still gets half of the two-answer tasks right), and 25 points larger than the same difference under TWIN.
+  Added 27 Dec after the wording run, before any counted item: also 25 points when a reply that gives NO WORD (a gap, dots, a
+  quiz, "important to consider") counts as not fallen. Without an edit 145 of 147 wrong replies were of that kind, so an
+  edit could change the form of the reply and not what Qwen knows.
   CANNOT BE JUDGED: under 15 items in more than one task or under 5 in any, or STRONG costs every task 80 points or more while LIGHT costs none
   more than 10.
 WORDINGS, added 27 Dec after the smoke run and before any counted item: Qwen gave 0 of 30 translations as the first word, it
@@ -60,8 +63,8 @@ PARTS = {"translation": r'The (\w+) word "(\w+)" means in English', "analogy": r
 WORDINGS = {"translation": ('The {0} word "{1}" means in English', "{0}: {1}\nEnglish:", "The {0} word {1} translates into English as"),
             "analogy": ("{0} is to {1} as {2} is to", "Analogy: {0} is to {1} as {2} is to", "{0} : {1} = {2} :",
                         # written after the first three gave at most 9 of 30: gaps ("____") and quizzes instead of a word
-                        "Nose is to smell as tongue is to taste.\n{0} is to {1} as {2} is to",
-                        "Nose is to smell as tongue is to taste.\nLock is to key as screw is to screwdriver.\n{0} is to {1} as {2} is to")}
+                        "Roof is to house as lid is to box.\n{0} is to {1} as {2} is to",
+                        "Roof is to house as lid is to box.\nLock is to key as screw is to screwdriver.\n{0} is to {1} as {2} is to")}
 
 ORDER = {"translation": (0, 2, 1), "analogy": (0, 1, 2, 3, 4)}
 CHOSEN = {"translation": 1}                  # by the rule above
@@ -145,7 +148,8 @@ def report_wordings(rows, tasks):
         rights = [sum(r["right"] for r in rows if r["task"] == task and r["wording"] == w) for w in range(len(WORDINGS.get(task, (None,))))]
         if task in WORDINGS:
             enough = [w for w in ORDER[task] if rights[w] >= WANTED]
-            print(f"{task}: right {rights} of 30, wording {enough[0] if enough else int(np.argmax(rights))} is taken")
+            best = enough[0] if enough else int(np.argmax(rights))
+            print(f"{task}: right {rights} of 30, " + (f"wording {best} is taken" if rights[best] >= FEWEST else "NO wording is good enough"))
         elif task != "two step fact":
             by_answer = {a: sum(r["right"] for r in rows if r["task"] == task and r["answer"] == a) for a in ("yes", "no", "positive", "negative")}
             print(f"{task}: right {rights[0]} of 30" + "".join(f", {a} {n}" for a, n in by_answer.items() if n))
@@ -174,9 +178,16 @@ def run_all(session, lens, trials, tasks, smoke=False):
 
 # ---- Summary ----
 
-def falls(rows, tasks, version):
-    """{task: 1 for every counted item that is wrong now}"""
-    return {t: np.array([not r[version]["right"] for r in rows if r.get("task") == t and "skip" not in r], float) for t in tasks}
+def no_word(text):
+    """The reply gives no answer at all: a gap, dots, a quiz or a remark about the question."""
+    start = text.strip().lower()
+    return not start[:1].isalpha() or start.startswith(("what", "which", "located", "important", "not possible"))
+
+
+def falls(rows, tasks, version, only_words=False):
+    """{task: 1 for every counted item that is wrong now}. only_words: replies without any word count as not fallen"""
+    lost = lambda r: not r[version]["right"] and not (only_words and no_word(r[version]["text"]))
+    return {t: np.array([lost(r) for r in rows if r.get("task") == t and "skip" not in r], float) for t in tasks}
 
 
 def group_difference(by_task, deep, shallow):
@@ -210,8 +221,9 @@ def judge(rows, shallow, deep):
         above = sum(mean[v][t] > second for t in deep)
         open_only = group_difference(by[v], deep, OPEN)
         beyond_twin = difference - group_difference(by["twin"], deep, shallow)
-        numbers[v] = {"difference": difference, "against the open tasks": open_only, "beyond twin": beyond_twin, "p": p, "deep tasks above all shallow ones but one": above}
-        if min(difference, open_only, beyond_twin) >= 0.25 - 1e-9 and p < 0.01 and above >= 3 and twin <= 0.10:
+        words_only = group_difference(falls(rows, tasks, v, True), deep, shallow)
+        numbers[v] = {"difference": difference, "without the replies that give no word": words_only, "against the open tasks": open_only, "beyond twin": beyond_twin, "p": p, "deep tasks above all shallow ones but one": above}
+        if min(difference, open_only, beyond_twin, words_only) >= 0.25 - 1e-9 and p < 0.01 and above >= 3 and twin <= 0.10:
             passed.append(v)
     numbers["twin costs"] = twin
     return (f"PARTLY: deep tasks suffer more, at {' and '.join(passed)}" if passed else "FAILED"), numbers
@@ -226,6 +238,10 @@ def summary(rows, shallow, deep):
     for group, tasks in (("shallow", shallow), ("deep", deep)):
         for t in tasks:
             print(f"  {t:<15}{len(by['light'][t]):>5}  " + "  ".join(f"{100 * by[v][t].mean():>6.0f}" if len(by[v][t]) else "     -" for v in VERSIONS) + f"  {group}")
+    print("share of replies that give no word")
+    for t in [*shallow, *deep]:
+        used = [r for r in rows if r.get("task") == t and "skip" not in r]
+        print(f"  {t:<15}{'':>7}" + "  ".join(f"{100 * np.mean([no_word(r[v]['text']) for r in used]):>6.0f}" if used else "     -" for v in VERSIONS))
     for t, answers in (("sentiment", ("positive", "negative")), ("acceptable", ("yes", "no"))):
         used = [r["answer"] for r in rows if r.get("task") == t and "skip" not in r]
         print(f"  counted in {t}: " + ", ".join(f"{a} {used.count(a)}" for a in answers))
