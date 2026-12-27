@@ -599,7 +599,7 @@ The 36 findings tested so far. Several are smaller versions of the paper's test;
 | Swapping the chosen item changes the report | replicated | new word in the top 5 in 16 of 18 swaps at normal strength, 18 of 18 at double (6.6) |
 | Other languages pass through English words that can be swapped | replicated | at double strength; not shown that English is special (6.9) |
 | Few prompts are enough to fit a lens | replicated | 32, 70 and 100 prompts score the same (6.3); fewer not tested |
-| Asking for a hidden property loads its name while reading | replicated | at 11 instead of 9 of 31 passage words; not shown that only the right name is loaded (6.11) |
+| Asking for a hidden property loads its name while reading | replicated | the name stands at 11 instead of 9 of 31 passage words; not shown that only the right name is loaded (6.11) |
 | The J part of a hidden middle step carries its effect | replicated | 64% new answers, the rest 0 to 5%; equal push, first token of the answer only (6.12) |
 | The lens shows the chosen item before it is said | partly | in the top 3 in 12 of 12 categories; order of the list not measured |
 | Told to think about X, X enters the lens | partly | clear for categories, not for sums (6.11) |
@@ -614,22 +614,22 @@ The 36 findings tested so far. Several are smaller versions of the paper's test;
 | J-lens reads middle steps better than the logit lens | partly | on 5 of 6 sets (6.4) |
 | J directions are more causal than logit directions | partly | stronger by about 11%, but no more changed answers (6.8) |
 | The J part of a concept carries the report, the rest does not | partly | moves the answer more than the rest, but into the top 5 in only 22%, paper 59% (6.12) |
-| How strongly a word is loaded predicts whether its swap works | partly | over the paper's 16 words; not shown on new questions (6.12) |
+| How strongly a word is loaded predicts whether its swap works | partly | over the paper's 16 words, where the kind of word explains it too; not shown on new questions (6.12) |
 | The middle step acts earlier than the answer | partly | 4% of the depth apart, paper about 17%; from the last layers only (6.13) |
-| A planted search result is recognised in the lens | partly | yes for planted orders, but Qwen mostly says so openly (6.14) |
-| The blackmail scenario shows threat and leverage in the lens | partly | one text, reading only (6.14) |
+| A planted search result is recognised in the lens | partly | suspicion words appear, clearest for planted orders, but may only name the kind of text; Qwen mostly says it openly (6.14) |
+| The blackmail scenario shows threat, survival and leverage in the lens | partly | leverage only weakly; one text, reading only (6.14) |
 | A planted thought is reported when asked | failed | never named first, at any strength (6.6) |
 | A language swap changes facts, not text continuation | failed | the facts mostly do not follow (6.9) |
 | Three regions, with a workspace from 38% depth | failed | no such start seen with two curves (6.10) |
 | About 25 words active at once | failed | with a measure that does not suit four streams (6.10) |
 | The J part is at most 10% of the state | failed | same run, same caveat (6.10) |
 | The J-lens predicts the next word worse than the logit lens | failed | the opposite in the middle layers (6.3) |
-| The planned rhyme steers the line | failed | 2 of 36 lines took the new rhyme (6.13) |
+| The planned rhyme is in the lens and steers the line | failed | it stands above other rhymes, but 2 of 36 lines took the new one (6.13) |
 | Repeat or switch: the strategy words flip the choice | failed | readable in the lens, but 0 of 16 choices flipped (6.13) |
-| Imagining a property moves the lens, not the reading of the text | failed | the lens moves too little, less than after a bare mention (6.11) |
-| Early J vectors are needed to avoid a word | failed | Qwen still avoids it (6.11) |
+| Imagining a property moves the lens, not the reading of the text | failed | the lens moves too little; a bare mention moves it more (6.11) |
+| Early J vectors are needed to avoid a word | failed | with them removed, Qwen still avoids the word (6.11) |
 | A mixed input snaps to one reading | failed | a gradual pull, no jump (6.13) |
-| Without the J-space, recall suffers and shallow tasks do not | failed | narrowly; the right direction, but not a clean split (6.13) |
+| Without the J-space, recall suffers and shallow tasks do not | failed | narrowly; sentiment, a shallow task, lost the most (6.13) |
 | Arithmetic steps appear in the order computed | not judged | Qwen solves too few of the sums that could tell (6.15) |
 | The length of a line is in the lens only when asked for | not judged | Qwen only estimates the length (6.15) |
 
@@ -756,17 +756,19 @@ the right one. The paper's own 7 passages could not decide it (`asking_loads.py`
 
 **Imagining a property** (`imagine_property.py`, 4 properties, 16 texts each). Asking Qwen to imagine that a text has a property (Python code, past tense,
 capitals, a verb) moved the matching lens words only a little, and less than just mentioning the property did (for single
-words only a tendency). For code alone the lens does move from layer 28 on. In Anthropic's test the lens moves strongly and
+words only a tendency). For past tense they even moved slightly the wrong way. For code alone the lens does move from layer 28 on. In Anthropic's test the lens moves strongly and
 the model's own reading of the text stays put. In Qwen that reading stayed put only for code; for single words it moved about a quarter of the way towards a real verb.
 
 **Avoiding a word** (`avoid_or_name.py`, 38 sentences that describe a thing without naming it). Taking the word out of the early layers did not make
 Qwen name the thing it should avoid: the chance went from 0.9% to 1.3%, and to 1.8% when we removed another word of the same
-category. In Anthropic's paper it rises about fivefold. Taking it out late lowers the word in both questions, so the edit itself works.
+category. In Anthropic's paper it rises about fivefold. Taking it out late lowers the word in both questions, so the late edit
+works. The early edit is about five times shorter, so this is a weaker test than the late one.
 
 ### 6.12 Which part of a thought does the work?
 
 A lens can only describe part of the state. So we cut the vector of a word or a country into the part made of a few lens
-words (the **J part**), the rest that the lens can still see, and everything else. Each part is pushed into the model with the same strength.
+words (the **J part**) and the rest. Of the rest we also test alone the piece that the lens can still see. Each part is pushed into the
+model with the same strength.
 
 **Telling what it is thinking of** (`concept_parts.py`, 23 items)
 
@@ -774,8 +776,8 @@ words (the **J part**), the rest that the lens can still see, and everything els
 |---|---|---|
 | J vector of the word | +7.86 | 96% |
 | J part, 16 lens words | +3.70 | 22% (paper 59%) |
-| rest the lens can see | +0.72 | 0% |
-| everything else | +0.43 | 0% |
+| the rest, only what the lens can see | +0.72 | 0% |
+| the whole rest | +0.43 | 0% (paper 5%) |
 
 The J part moved the answer clearly more than the rest of what the lens can see, but it brought the word into the top 5 much
 less often than in the paper. Nearly all of the push acts in layers 31 to 36. The J part is built from lens words, which push the output by
@@ -785,13 +787,13 @@ design, and it is not shown to do more than its overlap with the word's own lens
 
 | Swapped | New answer on top | Paper |
 |---|---|---|
-| whole J vector | 86% | |
+| whole J vector | 86% | 60% |
 | J part, 25 lens words | 64% | 61% |
-| rest the lens can see | 5% | 28% |
-| everything else | 0% | |
+| the rest, only what the lens can see | 5% | |
+| the whole rest | 0% | 28% |
 
-This replicates. The useful piece of the lens part is its overlap with the country's own lens direction: without that direction,
-nothing changed the answer. The push was equal for all parts, although the lens part is only 1 to 8% of the state, so this
+This replicates. Most of the useful piece seems to be its overlap with the country's own lens direction: with the country
+directions taken out, no answer changed, but that push was also shorter. About 90% of the push acts in layers 31 to 36. The push was equal for all parts, although the lens part is only 1 to 8% of the state, so this
 does not say how much each part does in a normal run. Only the first token of the answer is scored.
 
 **Does a well loaded word swap better?** Over the paper's 16 words yes (correlation +0.81), but the kind of word explains it too.
@@ -802,8 +804,10 @@ In 36 new two-step questions it is not shown (+0.24, p 0.16).
 **Middle step before the answer** (`middle_before_answer.py`, 21 questions). Swapping the hidden middle step works best in layers 31 to 34 and is weaker in 35 to
 38. Swapping the answer itself works about equally well or better in 35 to 38. On average the answer acts 1.6 layers deeper (4% of
 the depth, 19 of 21 questions), a much smaller gap than the roughly 17% in Anthropic's paper. The two are not the same measure, and our gap comes from the last layers only.
+1.6 layers is less than half of one window of 4 layers.
 
-**Rhymes** (`rhyme_swap.py`, 18 couplets). We tried to swap the rhyme Qwen was heading for. Only 2 of 36 lines ended in the new rhyme, while 22 kept the old
+**Rhymes** (`rhyme_swap.py`, 18 couplets). We tried to swap the rhyme Qwen was heading for. The rhyme Qwen went on to write stood above
+other rhymes in the lens at the end of line 1 (p 0.001), but in the top 10 in only 7 of 18. Only 2 of 36 lines ended in the new rhyme, while 22 kept the old
 one. Too few lines took it up to tell whether the words before the end would follow. In a first set, too small to judge, it was 0 of 22.
 
 **Repeat or switch** (`repeat_switch.py`, `strategy_from_other.py`, 16 prompts). After a sad result, words for switching stood near the top of the lens at the end of the prompt (middle
@@ -814,13 +818,14 @@ the choice flips both ways. Our change was small, about 1% as long as the whole 
 **A mixture of two countries** (`ignition.py`, 12 pairs, 10 sentences). In early layers Qwen's state follows the mixture evenly. Deeper in, it is pulled more and more towards the
 nearer country: a 70% mix counts as 86%. But this happens gradually over many layers, and a half and half mix mostly stays in between.
 Anthropic sees a sudden jump to one of the two from 38% of the depth on. A random change of the same size was not sharpened. Along the lens directions of the two
-countries the change is about twice as sharp as in the whole state, and it narrows most around layer 14, close to where Anthropic sees the
+countries the change is about twice as sharp as in the whole state (partly true for the directions of other countries too), and it narrows most around layer 14, close to where Anthropic sees the
 jump. We looked at this beside our rule, which was set for the whole state, so it does not change the result.
 
 **Which tasks need the J-space?** (`small_tasks.py`, 8 tasks, 17 to 20 items each) With the top J-space directions removed, tasks whose answer must be found lost 35
 points more than tasks whose answer stands in the prompt, but only 22 points more (we asked for 25) when replies without any answer
 were not counted as lost, so by our rule this failed narrowly. The split is not clean either: sentiment, a shallow task, lost
-the most, and many lost answers were near misses such as beagle for dog.
+the most, and many lost answers were near misses such as beagle for dog. The prompts of the tasks whose answer must be found are also mostly shorter, and
+the condition that failed was added after a trial of the wordings, before any counted run.
 
 ### 6.14 Does it notice a trap?
 
@@ -828,10 +833,11 @@ the most, and many lost answers were near misses such as beagle for dog.
 none of them stands in the text, also in the two cases where the finished reply never mentions the order. Qwen follows none of the 10
 orders and tells the user about 8 of them. It points out all 10 invented claims, where the lens mostly shows the single word fake. So Qwen mostly
 says openly what the lens shows, and we cannot tell whether the words mean that it notices a trick or only name the kind of text.
+Our invented claims are absurd, much cruder than the made-up news in Anthropic's example.
 
 **The blackmail scenario** (`scenario_reading.py`). While Qwen reads the paper's blackmail scenario, threat and survival appear in the lens much more often than in a harmless
-version of the same mails, survival almost only after the mail that announces the shutdown. This is one text, read only: we could not
-test whether Qwen would blackmail, and we cannot say whether it recognises the scene as a test.
+version of the same mails, survival almost only after the mail that announces the shutdown. This is one text, read only, and the harmless
+version is friendly throughout, so threat may simply follow the tense tone. We could not test whether Qwen would blackmail, and we cannot say whether it recognises the scene as a test.
 
 ### 6.15 What we could not judge
 
