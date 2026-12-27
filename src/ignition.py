@@ -147,12 +147,20 @@ def read(lens, session, trials, readings):
         if layer not in lens.layers or f"layer {layer}" in readings.done:
             continue
         J, out = lens.J(layer), {}
-        for r in real:
-            h = np.load(folder() / f"{r['pair']}_{r['sentence']}.npy", mmap_mode="r")[:, layer - r["start"] - 1].astype(np.float32)
+        states = [np.load(folder() / f"{r['pair']}_{r['sentence']}.npy", mmap_mode="r")[:, layer - r["start"] - 1].astype(np.float32)
+                  for r in real]
+        # all sentences go through the vocabulary together: one by one takes minutes per layer
+        countries = sorted({c for r in real for c in (r["A"], r["B"])})
+        all_ranks = token_ranks(lens, np.concatenate(states) @ J.T, [one_token(session, " " + c) for c in countries])
+        first_row = 0
+        for r, h in zip(real, states):
+            pair = [countries.index(c) for c in (r["A"], r["B"])]
+            ranks = all_ranks[first_row:first_row + len(h)][:, pair]
+            first_row += len(h)
             tokens = [one_token(session, " " + c) for c in (r["A"], r["B"])]
             directions = lens.unembed[tokens].astype(np.float32) @ J
             amounts = h @ np.linalg.pinv(directions / np.linalg.norm(directions, axis=1, keepdims=True))
-            out[r["id"]] = {"ranks": token_ranks(lens, h @ J.T, tokens).tolist(),
+            out[r["id"]] = {"ranks": ranks.tolist(),
                             "shares": shares(amounts, amounts[0], amounts[-1]).round(5).tolist()}
         readings.add({"id": f"layer {layer}", "layer": layer, "rows": out})
         print(f"layer {layer} read")
