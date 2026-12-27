@@ -4,7 +4,7 @@
 
 Our swaps edit 22 layers in a row. If later layers would write the old word again after a single swap,
 the word directions behave like a live display; if nothing restores it, that is what a memory would do.
-The question is Paco's own. The paper has no such test, so it never counts in the scorecard.
+The question is our own. The paper has no such test, so it never counts in the scorecard.
 
 Questions: the 21 counted ones of english_words.py ("Nach fuenf kommt" -> six swapped for four), with the
 same partners and unrelated words. That test must have been run: its saved rows are read here.

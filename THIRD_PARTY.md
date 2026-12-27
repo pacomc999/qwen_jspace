@@ -9,6 +9,8 @@ file says otherwise.
 | `laptop/qwen4_chat_no_tools.jinja` | the chat template of [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B). Changed: ignores tools | Apache 2.0 |
 | `src/llama_ffi.py` (struct layouts) | `llama.h` and `ggml.h` in [ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT, text below |
 | `data/wikitext_prompts.jsonl` | excerpts of [WikiText-103](https://huggingface.co/datasets/Salesforce/wikitext), text by Wikipedia contributors | CC BY-SA 3.0 and GFDL, **not** Apache 2.0 |
+| `data/blackmail_twin.json` | the blackmail text in [anthropics/jacobian-lens](https://github.com/anthropics/jacobian-lens) (`jlens/data/blackmail.json`). Changed: without the affair and without the shutdown | Apache 2.0 |
+| `data/proteins.json` | protein sequences from [UniProt](https://www.uniprot.org) | CC BY 4.0 |
 | `replication_best_rank` in `tests/test_run_evals.py`, and the three truncation probes in `src/run_evals.py` | [amaljithkuttamath/jlens-replication](https://github.com/amaljithkuttamath/jlens-replication) | no licence found there, so not covered by ours |
 
 The models are not in this repository. Each has its own licence on its download page.
