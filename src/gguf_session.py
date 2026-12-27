@@ -176,7 +176,8 @@ class GGUFSession:
         ptr = self.api.llama_get_logits_ith(self.ctx, -1)
         return np.ctypeslib.as_array(ptr, shape=(self.n_vocab,)).copy()
 
-    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=()):
+    def run(self, prompt, max_new_tokens=0, edits=None, edit_new_tokens=True, watch=(),
+            on_token=None):
         """Read a prompt (catching all layers), then greedily write up to max_new_tokens.
 
         prompt: text, or a list of token ids.
@@ -184,6 +185,7 @@ class GGUFSession:
         each new token if edit_new_tokens is True.
         watch: extra llama.cpp tensor names to copy during the prompt, e.g.
         ("attn_residual-", "ffn_out-", "model.input_embed"); found in result.extra.
+        on_token: called with each new token id as it is written; return False to stop early.
         """
         self.api.llama_memory_clear(self.api.llama_get_memory(self.ctx), True)
         self._edits = dict(edits or {})
@@ -207,6 +209,8 @@ class GGUFSession:
             if self.api.llama_vocab_is_eog(self.vocab, token):
                 break
             result.new_tokens.append(token)
+            if on_token is not None and on_token(token) is False:
+                break
             self._decode([token], pos)
             pos += 1
             logits = self._last_logits()

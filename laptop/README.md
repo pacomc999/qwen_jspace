@@ -15,6 +15,20 @@ Words need their leading space (`" ant"`) and must be a single token (the progra
 if not). Useful options: `--layers 10-20` (where to edit), `--strength 0.3` (steer:
 0.2 subtle, 1 obsessed), `--scale 2` (a doubled swap), `--new 30` (words to write).
 
+## Without code: the playground page
+
+Double click `start_playground.cmd`. The page opens in the browser; close the black window to stop.
+Do not run it next to another Qwen window: the laptop has room for one.
+
+1. Write a text (or choose an example) and press **Look inside**. The map shows the words the lens
+   reads: one row per layer, one column per word. **Find a word** shows its place in every cell.
+2. Click a cell and choose **Remove**, **Swap** or **Add** next to a word, or use the buttons on the right.
+   Drag over the layer numbers and click the words above the map to say where the edit acts.
+3. **Run with my edits** writes both answers side by side. "Only what changed" shows how the edit
+   spreads. The meaningless edit of the same size tells you if any push would have done the same.
+
+On Qwen 4 a short text takes about 20 s to read and 20 s per edited run. Words must be one token.
+
 ## How it works
 
 ```
@@ -56,6 +70,7 @@ The edit changes only the numbers flowing through the model, never the model fil
 | Path | What |
 |---|---|
 | `src/play.py` | the three commands; the lens maths (`Lens` class) |
+| `src/playground_ui.py`, `src/playground_engine.py`, `src/playground_page/` | the playground page: server, edits, page |
 | `src/gguf_session.py` | runs the model, catches and edits layers |
 | `src/llama_ffi.py` | Python bridge to llama.cpp |
 | `src/export_lens_pack.py` | one-time: lens + readout as numpy files |

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J-space playground</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <h1>J-space playground</h1>
+  <p id="status" role="status">Connecting</p>
+  <button id="stop" class="quiet" hidden>Stop</button>
+  <button id="howto">Show me how to swap</button>
+  <label class="model">Model <select id="model"></select></label>
+</header>
+<div id="bar"><span></span></div>
+
+<!-- 1. The text Qwen reads -->
+<section class="prompt">
+  <div class="promptline">
+    <div class="segment" id="mode" role="group" aria-label="How Qwen reads the text">
+      <button data-mode="text" aria-pressed="true">Continue my text</button>
+      <button data-mode="chat" aria-pressed="false">Ask a question</button>
+    </div>
+    <label>Try an example
+      <select id="example"><option value="">Choose one</option></select>
+    </label>
+    <label>Words to write <input id="new" type="number" min="1" max="200" value="15"></label>
+  </div>
+  <div class="promptline">
+    <textarea id="text" rows="2" spellcheck="false" aria-label="Text for Qwen">The capital of France is</textarea>
+    <label id="openingbox" hidden>Start of its answer (optional)
+      <input id="opening" type="text" spellcheck="false" placeholder="Answer:"></label>
+    <button id="look" class="main">Look inside</button>
+  </div>
+</section>
+
+<main>
+  <!-- 2. The map: layers from top to bottom, prompt words from left to right -->
+  <section class="map">
+    <div class="maptools">
+      <div class="segment" id="view" role="group" aria-label="Which run the map shows">
+        <button data-view="normal" aria-pressed="true">Normal</button>
+        <button data-view="edited" aria-pressed="false" disabled>With my edits</button>
+        <button data-view="changed" aria-pressed="false" disabled>Only what changed</button>
+      </div>
+      <form id="find">
+        <input id="findword" type="text" placeholder="Find a word, e.g. Paris" spellcheck="false" aria-label="Find a word in the map">
+        <button>Find</button>
+        <button type="button" id="findclear" class="quiet" hidden>Clear</button>
+      </form>
+      <label id="tagsbox" hidden><input type="checkbox" id="tags"> Show chat tags</label>
+    </div>
+    <p id="maphint" class="hint"></p>
+    <div id="gridbox"><table id="grid"></table>
+      <div id="empty">
+        <p>Press <b>Look inside</b> to see what Qwen has in mind.</p>
+        <p>Each row will be a layer and each column a word of your text. Click any cell to take its words out, swap them, or put others in.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Edits and answers -->
+  <aside>
+    <section>
+      <h2>Edits</h2>
+      <div id="edits"></div>
+      <div class="addrow">
+        <button data-add="swap">Swap two words</button>
+        <button data-add="remove">Remove a word</button>
+        <button data-add="add">Put a word in</button>
+        <button data-add="clear">Empty the J-space</button>
+      </div>
+      <label class="check"><input type="checkbox" id="control"> Also try a meaningless edit of the same size</label>
+      <button id="run" class="main" disabled>Run with my edits</button>
+    </section>
+    <section>
+      <h2>Answers</h2>
+      <div id="answers"><p class="hint">Qwen's normal answer and the edited one will be here, side by side.</p></div>
+      <div id="chances"></div>
+    </section>
+    <section id="historybox" hidden>
+      <h2>Earlier tries</h2>
+      <ol id="history"></ol>
+    </section>
+  </aside>
+</main>
+
+<div id="popover" role="dialog" aria-label="Words in this cell" hidden></div>
+<div id="tutorial" role="status" hidden>
+  <p id="tutorialtext"></p>
+  <button id="tutorialclose">Close the tutorial</button>
+</div>
+<script src="app.js"></script>
+<script src="tutorial.js"></script>
+</body>
+</html>

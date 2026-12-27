@@ -109,6 +109,7 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `src/gguf_session.py` | run a GGUF model, catch every layer, edit layers mid-run |
 | `src/export_lens_pack.py` | save a lens + readout as numpy (PyTorch and llama.cpp cannot share a process) |
 | `src/play.py` | read / steer / swap on the laptop |
+| `src/playground_ui.py`, `playground_engine.py`, `playground_page/` | the same without code: a page in the browser with a map of all layers (start: `laptop/start_playground.cmd`) |
 | `src/swap_eval.py` | Anthropic's two-step questions: does swapping the hidden word change the answer? |
 | `src/report_tests.py` | can the model report its J-space? "Think of a sport" and injected thoughts |
 | `src/experiment_tools.py` | shared pieces of the paper tests below: controls, recorded changes, statistics |

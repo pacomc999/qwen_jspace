@@ -1,0 +1,127 @@
+/* Colours: teal = what the lens reads; violet, red, green, amber = the four kinds of edit */
+:root {
+  color-scheme: light dark;
+  --page: #f3f5f5; --panel: #ffffff; --ink: #17211f; --soft: #5b6966; --line: #d5dcda;
+  --read: 13 122 112; --main: #0d6e65; --on-main: #ffffff;
+  --swap: #6d4bc4; --remove: #b93a32; --add: #2c7d3a; --clear: #96620a;
+  --mono: "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111817; --panel: #1a2322; --ink: #e4ebe9; --soft: #98a7a3; --line: #32403d;
+    --read: 64 184 170; --main: #58c4b6; --on-main: #0b1a18;
+    --swap: #ab91f2; --remove: #f0837a; --add: #74c583; --clear: #dda94e;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+h1 { font-size: 18px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0 0 8px; font-weight: 650; }
+p { margin: 0; }
+.hint { color: var(--soft); font-size: 13px; }
+
+/* Controls */
+button, input, select, textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--soft); }
+button:disabled { opacity: .45; cursor: default; }
+button.main { background: var(--main); color: var(--on-main); border-color: var(--main); font-weight: 600; padding: 7px 16px; }
+button.quiet { background: none; border-color: transparent; color: var(--soft); }
+button.quiet:hover { color: var(--ink); }
+:focus-visible { outline: 2px solid var(--main); outline-offset: 1px; }
+input[type=number] { width: 62px; padding: 4px 6px; }
+input[type=checkbox] { accent-color: var(--main); }
+.segment { display: inline-flex; }
+.segment button { border-radius: 0; margin-left: -1px; }
+.segment button:first-child { border-radius: 6px 0 0 6px; }
+.segment button:last-child { border-radius: 0 6px 6px 0; }
+.segment button[aria-pressed=true] { background: rgb(var(--read) / .18); border-color: var(--main); position: relative; font-weight: 600; }
+
+/* Top */
+header { display: flex; align-items: center; gap: 14px; padding: 10px 20px; }
+#status { color: var(--soft); flex: 1; }
+#status.problem { color: var(--remove); font-weight: 600; }
+#bar { height: 3px; background: var(--line); overflow: hidden; }
+#bar span { display: block; height: 100%; width: 0; background: var(--main); }
+#bar.busy span { width: 30%; animation: slide 1.4s linear infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+@media (prefers-reduced-motion: reduce) { #bar.busy span { animation: none; width: 100%; opacity: .5; } }
+.prompt { padding: 12px 20px; display: grid; gap: 10px; }
+.promptline { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.promptline label { color: var(--soft); }
+.promptline label select, .promptline label input { color: var(--ink); }
+textarea { flex: 1 1 420px; resize: vertical; font-size: 16px; padding: 8px 12px; }
+#openingbox input { display: block; width: 210px; }
+
+/* Map and side panel */
+main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; padding: 0 20px 20px; align-items: start; }
+.map, aside > section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+aside { display: grid; gap: 12px; }
+.maptools { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+#find { display: flex; gap: 6px; }
+#findword { width: 190px; }
+#gridbox { overflow: auto; max-height: calc(100vh - 235px); min-height: 300px; margin-top: 8px; }
+#empty { max-width: 46ch; margin: 80px auto; color: var(--soft); display: grid; gap: 10px; text-align: center; }
+#grid { border-collapse: separate; border-spacing: 1px; font: 12px/1 var(--mono); }
+#grid th { position: sticky; background: var(--panel); font-weight: 500; z-index: 1; user-select: none; }
+#grid thead th { top: 0; padding: 6px 4px 8px; cursor: pointer; white-space: nowrap; font-weight: 700; font-size: 13px; border-bottom: 2px solid var(--line); }
+#grid thead th.picked { border-bottom-color: var(--now); }
+#grid thead th.first { color: var(--soft); cursor: default; }
+#grid tbody th { left: 0; padding: 0 8px 0 4px; text-align: right; color: var(--soft); cursor: ns-resize; white-space: nowrap; }
+#grid thead th.corner { left: 0; z-index: 2; cursor: default; color: var(--soft); font-weight: 500; font-size: 12px; text-align: right; }
+#grid tbody th.picked { color: var(--ink); font-weight: 700; }
+.lanes { display: inline-flex; gap: 2px; margin-right: 6px; vertical-align: middle; }
+.lanes i { width: 5px; height: 20px; }
+#grid td { height: 20px; min-width: 62px; max-width: var(--cell, 104px); padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; background: rgb(var(--read) / var(--heat, 0)); }
+#grid td small { font-size: 11px; color: var(--soft); white-space: pre; }
+#grid td:hover { box-shadow: inset 0 0 0 1px var(--soft); }
+#grid td.open { box-shadow: inset 0 0 0 2px var(--ink); }
+#grid td.none { background: none; cursor: default; box-shadow: none; }
+#grid td.same { opacity: .28; }
+#grid td.touched { border-left: 3px solid var(--now); padding-left: 3px; }
+
+/* Edit cards */
+.card { border: 1px solid var(--line); border-left: 5px solid var(--kind); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; display: grid; gap: 7px; }
+.card.active { border-color: var(--kind); }
+.card.off { opacity: .55; }
+.card > div { display: flex; gap: 6px 8px; align-items: center; flex-wrap: wrap; }
+.card .top b { flex: 1; color: var(--kind); }
+.card .top button { padding: 0 6px; }
+.card input[type=text] { width: 122px; padding: 4px 8px; font-family: var(--mono); font-size: 13px; }
+.card .wide { width: 250px !important; }
+.card .problem { color: var(--remove); font-size: 13px; }
+.card .link { background: none; border: 0; padding: 0; color: var(--main); text-decoration: underline; }
+.addrow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.check { display: block; margin-bottom: 10px; }
+#run { width: 100%; }
+
+/* Answers */
+.answer { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; margin-bottom: 10px; }
+.answer.edited { border-color: var(--main); }
+.answer small { color: var(--soft); display: block; font-size: 13px; }
+.answer span { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
+#chances table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#chances th { text-align: left; font-weight: 500; color: var(--soft); padding: 3px 4px; }
+#chances td { padding: 2px 4px; font-variant-numeric: tabular-nums; background: linear-gradient(rgb(var(--read) / .25) 0 0) left / var(--share, 0%) 100% no-repeat; }
+#chances td:first-child { font-family: var(--mono); background: none; }
+#history { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+#history button { text-align: left; border: 0; padding: 0; background: none; }
+#history button:hover { color: var(--main); }
+#history small { color: var(--soft); display: block; }
+
+/* The box that opens on a cell */
+#popover { position: fixed; z-index: 10; width: 340px; max-height: 80vh; overflow: auto; background: var(--panel); border: 1px solid var(--soft); border-radius: 8px; padding: 12px; box-shadow: 0 6px 24px rgb(0 0 0 / .22); }
+#popover p { margin-bottom: 8px; }
+#popover li { display: grid; grid-template-columns: 1fr auto auto auto; gap: 4px; align-items: center; padding: 2px 0; }
+#popover ol { list-style: none; margin: 0; padding: 0; }
+#popover li span { font: 13px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 3px 6px; background: linear-gradient(rgb(var(--read) / .25) 0 0) left / var(--share, 0%) 100% no-repeat; }
+#popover li button { padding: 1px 7px; font-size: 13px; }
+
+/* The tutorial: a bubble, and a ring around what to click */
+#tutorial { position: fixed; z-index: 20; width: 300px; background: var(--ink); color: var(--panel); border-radius: 8px; padding: 12px 14px; font-size: 15px; }
+#tutorial button { margin-top: 8px; padding: 2px 10px; background: none; border-color: currentColor; font-size: 13px; }
+.pointed, #grid td.pointed { outline: 3px solid var(--clear); outline-offset: 2px; }
+#grid td.pointed { outline-offset: -2px; }
+
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } #gridbox { max-height: 70vh; } }
