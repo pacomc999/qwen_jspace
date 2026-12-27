@@ -67,7 +67,7 @@ WORDINGS = {"translation": ('The {0} word "{1}" means in English', "{0}: {1}\nEn
                         "Roof is to house as lid is to box.\nLock is to key as screw is to screwdriver.\n{0} is to {1} as {2} is to")}
 
 ORDER = {"translation": (0, 2, 1), "analogy": (0, 1, 2, 3, 4)}
-CHOSEN = {"translation": 1}                  # by the rule above
+CHOSEN = {"translation": 1, "analogy": 3}    # by the rule above: 30 of 30 right each
 
 
 # ---- Items ----
