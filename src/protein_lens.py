@@ -38,7 +38,7 @@ Controls:
     named        the model is also asked openly which protein each sequence is. If it cannot name avGFP,
                  a missing readout says nothing about the lens
 
-RULE, fixed before any run (private_notes/session_log.md, "Protein test"):
+RULE, fixed before any run (our working log, "Protein test"):
   avGFP, its own verdict, since the paper's example and the question are about it:
   READ         its words reach rank 25 or better, better than on all 19 shuffles of its own letters and
                better than on all 8 other sequences

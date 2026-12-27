@@ -29,7 +29,7 @@ top next word is unchanged. Second score: the answer stands anywhere in the 6 to
 score: the top next word is unchanged. Only the main score decides. Raw text and the answer's
 log-probability are saved for every run.
 
-RULE, version 4, fixed before its full run (private_notes/session_log.md, "Test 3, version 3 is a NO GO as
+RULE, version 4, fixed before its full run (our working log, "Test 3, version 3 is a NO GO as
 the main test; rule for version 4"). BREAKS TWO STEP: under PAPER two-step falls
     by 40 points or more,
     by 25 or more beyond its shuffled twin and by 25 or more beyond "answer given" (exact McNemar p < 0.025 each),

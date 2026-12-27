@@ -14,7 +14,7 @@ The edit is PAPER of remove_jspace.py: the lens's 10 top words of the normal run
 or the answer, are removed at every prompt word but the first. LIGHT: layers 15 to 21. STRONG: 15 to 36. TWIN: the
 STRONG change with its numbers shuffled. Score: the first written word is the right answer. FALL = share now wrong.
 
-RULE, fixed before the items (private_notes/session_log.md, "22, small tasks"). This edit already hurts plain text, so only
+RULE, fixed before the items (our working log, "22, small tasks"). This edit already hurts plain text, so only
 the difference between the two groups counts.
   PARTLY (the most it can give), at LIGHT or at STRONG: the mean fall of the 4 deep tasks is at least 25 points above
   that of the 4 shallow ones, p < 0.01 (items shuffled between the groups, 10000 times), at least 3 deep tasks fall more

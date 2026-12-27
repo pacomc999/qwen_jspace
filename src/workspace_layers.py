@@ -13,7 +13,7 @@ next word  is the lens's top word the word that really comes next in the text? (
 Data: 12 held-out WikiText prompts (number 900 and up), first 100 tokens, the first 4 positions
 skipped. Layers 0 to 38: the last layer (39) only keeps the final token. Control: logit lens.
 
-RULE, fixed before any run (private_notes/session_log.md, test 1):
+RULE, fixed before any run (our working log, test 1):
   onset    first layer above the midpoint between the mean over layers 2 to 8 and the maximum
            (we look from layer 2 on), for kurtosis and for staying
   PASS     both onsets in layers 11 to 19, and staying drops by at least a third from its peak

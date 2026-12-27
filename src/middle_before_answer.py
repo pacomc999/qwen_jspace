@@ -16,7 +16,7 @@ whole prompt but the first token, target amounts from the normal run.
     G = change of log p(new answer) - log p(old answer) against the normal run
     depth of an edit = mean of the windows' middle layers, weighted by G (G below 0 counts as 0)
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 14"). Tests go by unordered word pair.
+RULE, fixed before any run (our working log, "Finding 14"). Tests go by unordered word pair.
 Worked out against each answer swap by itself:
   A question counts if both edits have a G of at least 1 in some window.
   CANNOT BE JUDGED   under 12 questions or 6 pairs, or an edit does not beat its twin at 31 to 34 (p < 0.05)

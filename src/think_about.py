@@ -19,7 +19,7 @@ Controls "other X": the X of another trial, looked for in the same run; and the 
          Categories have 5 to 22 word forms, and more forms means more luck. So for focus against
          other X both sets are cut to the size of the smaller one (fixed random pick).
 
-RULE, fixed before any run (private_notes/session_log.md, test 2), on all 24 targets:
+RULE, fixed before any run (our working log, test 2), on all 24 targets:
   CONTROL     focus beats both none and "other X" by 30 points or more, exact McNemar p < 0.01
   WHITE BEAR  ignore is below focus and above none, each p < 0.05
   If focus does not beat mention, say "priming, not control" (we ask for p < 0.05 here).

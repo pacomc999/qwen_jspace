@@ -14,7 +14,7 @@ name and one of 30 endings that all names share. 25 texts make the template, 5 t
 TEMPLATE = mean last state of the name's texts minus that of the other names, whitened: divided by the spread within
 the names (all layers from 15 to 36, ridge as large as the mean variance).
 
-RULE, fixed before the texts (private_notes/session_log.md, "53, words of several tokens", with the review of 26 Dec)
+RULE, fixed before the texts (our working log, "53, words of several tokens", with the review of 26 Dec)
   GATE     the 5 held out texts point to their own name among all 20 in at least 80%, and to their own name rather than
            to its partner in at least 80%.  Else CANNOT BE JUDGED
   Swaps both ways at double strength, layers 15 to 36, prompt only, never the first token: with the templates, with

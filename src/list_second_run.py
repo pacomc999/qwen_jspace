@@ -19,7 +19,7 @@ At a list word:
 "Shown" = rank 25 or better in the J-lens at some layer 15 to 36. Layers 15 to 29 and 30 to 36 also apart.
 All shares are over the words that are left, for all places of a list together.
 
-RULE, fixed before any run (private_notes/session_log.md, "Test 6, second run"):
+RULE, fixed before any run (our working log, "Test 6, second run"):
   1 MORE THAN THE NEXT WORD    family lists, words 20 to 39: family words not read yet or never listed are
                         shown in at least 10%, and at least 3 times as often as the unrelated lists' control
                         words, on average and in at least 5 of the 6 lists.

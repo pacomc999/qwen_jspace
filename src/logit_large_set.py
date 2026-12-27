@@ -19,7 +19,7 @@ the same and the normal run must match the saved one within 0.01, or the script 
 also runs both J swaps again and compares them with the saved ones.
 The logit directions are those of j_against_logit.py, from its saved states.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 48 on the large set"). The number is D(J)
+RULE, fixed before any run (our working log, "Finding 48 on the large set"). The number is D(J)
 minus D(logit). Tests flip signs for all questions of a hidden word together, 90% intervals draw hidden words.
   J MORE CAUSAL IN SWAPS   above 0 as they are AND at equal length, p < 0.01 each
   LOGIT MORE CAUSAL        the same the other way round

@@ -12,7 +12,7 @@ The expected words of one passage are the opposites of the other, so uneven word
 Three questions per passage, as before: next word, own, other (the question of the next counted pair).
 Count: at how many passage tokens is an expected word in the lens top 10, at any layer from 15 to 36?
 
-RULE, fixed before the items were written (private_notes/session_log.md, "Finding 7, follow-up")
+RULE, fixed before the items were written (our working log, "Finding 7, follow-up")
   gate          a pair counts if both answers hold an expected word. Under 8 pairs: up to 4 replacement pairs, once.
                 Still under 8: CANNOT BE JUDGED
   tests         by pair (mean of its two passages), exact sign flips

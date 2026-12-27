@@ -17,7 +17,7 @@ WRITE score E   change from the version's own normal run in log p(new answer) - 
 READ score      best rank of the hidden word over the question's words (without "Fact") and the
                 layers, as log2, normal runs.           R = with prefix - without
 
-RULE, fixed before any run (private_notes/session_log.md, "Prefix test"):
+RULE, fixed before any run (our working log, "Prefix test"):
   first          E must be above 0 in one version (sign-flip test, p < 0.01), or the write half
                  CANNOT BE JUDGED
   MATTERS        mean D (or R) differs from 0, two-sided sign-flip test, p < 0.025

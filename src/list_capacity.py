@@ -13,12 +13,12 @@ words, however long the list; a whole category at once; and a new category pushe
 Control: as many words of the same kind that never appear in the list (word 1 to c of the control
 against word 1 to c of the list). Also the logit lens, and layer 30 alone.
 
-RULE, fixed before any run (private_notes/session_log.md, test 6). J-lens, layers 15 to 36:
+RULE, fixed before any run (our working log, test 6). J-lens, layers 15 to 36:
   LIMITED   unrelated: count minus control is flat (mean over commas 31 to 40 within 2 of commas
             11 to 20) and at most 12
   FAMILY    family lists show at least 3 times as many read words as unrelated lists, commas 31 to 40
   EVICTION  after the switch the old family falls below half within 5 words
-  PASS = all three. Settled with the Skeptic before the run:
+  PASS = all three. Settled with the reviewer before the run:
   - LIMITED also needs at least 1 word above the control over commas 31 to 40, or "nothing held"
   - FAMILY compares raw counts of read words: if a family loads as a whole, its unread words rise as
     well, and subtracting them would hide just that. "Loads as a whole" needs one thing more: unread

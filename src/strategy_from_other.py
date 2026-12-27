@@ -15,7 +15,7 @@ Wording 2, the same 8 histories, layers 15 to 36, all prompt tokens but the firs
     unrelated  the same four amount changes laid along window, garden, pencil and river, equally long
     x1         the other prompt's amounts exactly, the paper's edit (described only)
 
-RULE, fixed before this script (private_notes/session_log.md, "Finding 13, follow-up")
+RULE, fixed before this script (our working log, "Finding 13, follow-up")
   CEILING first: if it flips fewer than 6 of 8 in either mood, the edit does not arrive as planned: stop and look for a
   bug, no status. Otherwise the lines and limits of repeat_switch.py.
   Status of finding 13: REPLICATES or PARTLY here gives partly (only with the other prompt's amounts, not with a

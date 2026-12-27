@@ -23,7 +23,7 @@ What is measured, at every layer l after L, up to 35:
     T       = sum of (D . d) / sum of (d . d) for the twin: how much of any push is left
 The session returns a layer's state BEFORE the edit at that layer, so D starts at layer L + 1.
 
-RULE, fixed before any run (private_notes/session_log.md, "One layer swap"), for 28 and 31 apart, read at
+RULE, fixed before any run (our working log, "One layer swap"), for 28 and 31 apart, read at
 L + 4, at the last prompt word. A question counts at L only if the normal run shows the old word there
 (rank 50 or better, and better than the new word). 90% intervals draw whole unordered word pairs.
     COMES BACK    K(old) at most 0.50, upper end below 0.75, and T - K(old) at least 0.25, lower end above 0

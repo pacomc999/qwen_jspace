@@ -18,7 +18,7 @@ whether the words before the end suit the new rhyme, judged by the model without
             [log p(B) - log p(C) after the text of swap B, minus the same after the text of swap C] / 2.
             0 if the texts are the same, if B or C stands before the end, or if a line does not end
 
-RULE, fixed before the lines were written (private_notes/session_log.md, "Finding 11")
+RULE, fixed before the lines were written (our working log, "Finding 11")
   Under 12 counted couplets: CANNOT BE JUDGED
   PLAN           at the line break of the normal run A has a better lens rank (best of layers 15 to 36) than the
                  middle of its listed rhymes, p < 0.05, and is in the top 10 in at least half of the couplets

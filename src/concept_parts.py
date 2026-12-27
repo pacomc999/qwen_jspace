@@ -29,7 +29,7 @@ swap is only shown beside it.
 RISE = change of log p(target) minus the mean change of up to 5 other words of its category. All
 tests go by category: p from sign flips, 90% intervals from drawing categories again.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 4")
+RULE, fixed before any run (our working log, "Finding 4")
   CANNOT BE JUDGED  under 16 items or 8 categories; or the J vector brings the target into the top 5 in under
                     60%; or its RISE does not beat the shuffled twin (p < 0.01); or the concept vectors do not
                     hold their word (middle lens rank of the own word, best layer, worse than 100)

@@ -22,7 +22,7 @@ Score: the written text begins with the new argument's answer. Number words and 
 in "square" 25 counts for the file's "twenty" (twenty-five). Pairs with equal answers are skipped.
 Also saved: the rank of the new answer, and whether the text begins with the swapped-in word itself.
 
-RULE, fixed before any run (private_notes/session_log.md, test 5):
+RULE, fixed before any run (our working log, test 5):
   PASS      40% or more of the swaps work, more than 20% in at least 3 of the 4 categories, and the
             shuffled twin gives the new answer in 5% or less
   PARTLY    only the countries work (more than 20% there and in no other category)

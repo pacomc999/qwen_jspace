@@ -27,7 +27,7 @@ to 60 per swap word; if that is still too short, the part is made longer, and we
 Score = change in log p(new answer) - log p(old answer).
 E = score minus the score of the real swap's shuffled twin (taken from the scan's rows).
 
-RULE, fixed before any run of it (private_notes/session_log.md, "Trim control"), per range:
+RULE, fixed before any run of it (our working log, "Trim control"), per range:
   TRIMMING IS SPECIFIC   R keeps at least two thirds of E(real) and beats A (paired sign-flip, p < 0.01)
   TRIMMING ITSELF HURTS  R keeps half of E(real) or less: "a cut of this length into the word itself
                          hurts as well, so the answer removed tests cannot tell the answer from the

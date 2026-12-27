@@ -18,7 +18,7 @@ WIDTH = the a where the share reaches 90% minus the a where it reaches 10%, on e
 the median over the pair's sentences. MIDDLE = part of the sentences with a share between .25 and .75 at the a nearest to the pair's 50% point.
 EARLY = layers L0+1 to L0+4, LATE = 15 to 36. Tests over the 12 pairs, exact sign flips.
 
-RULE, fixed before this script (private_notes/session_log.md, "Finding 26")
+RULE, fixed before this script (our working log, "Finding 26")
   SNAPS       WIDTH in LATE at most half of EARLY, p < 0.01, and MIDDLE at most 25% in LATE
   ONSET       WIDTH (mean of 3 layers) falls most at a layer from 12 to 20, also in 90% of bootstrap draws of pairs
   REPLICATES  both.  PARTLY: SNAPS without ONSET.  FAILED: no SNAPS.  CANNOT BE JUDGED: no L0 from 1 to 4 works

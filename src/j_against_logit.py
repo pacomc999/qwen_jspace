@@ -22,7 +22,7 @@ shuffled twin:
 Score: change in log p(new answer) - log p(old answer), all spellings added up. Gain = the score
 minus that of the shuffled twin.
 
-RULE, fixed before any run (private_notes/session_log.md, finding 48), paired sign-flip tests:
+RULE, fixed before any run (our working log, finding 48), paired sign-flip tests:
   J MORE CAUSAL       J gains more than logit, as it is AND at equal length, p < 0.01 each
   LOGIT MORE CAUSAL   the same the other way round
   PARTLY              only one of the two comparisons

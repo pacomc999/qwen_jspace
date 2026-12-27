@@ -24,7 +24,7 @@ Score = change in log p(new answer) - log p(old answer). Per question and window
 
 Groups of windows, fixed before the run:  EARLY 4-11,  MIDDLE mean of 16-23 and 20-27,  LATE 31-38.
 
-RULE (private_notes/session_log.md, "Follow-up to the layer scan" and "Taking the old word out is not
+RULE (our working log, "Follow-up to the layer scan" and "Taking the old word out is not
 the same as acting through the new one"), paired sign-flip tests, p < 0.01 each:
   MIDDLE ACTS     W and W2 of MIDDLE are above 0, and answer removed also beats the trimmed unrelated
                   swap in log p(new) alone

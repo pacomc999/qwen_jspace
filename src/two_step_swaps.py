@@ -18,7 +18,7 @@ only, never the first token, no neutral text. Runs per question:
     swap 1, twin                its change with the numbers shuffled, and the same for the trimmed one
     unrelated, whole / trimmed  a swap to a word that has nothing to do with the question (the old measure)
 
-RULE, fixed before the data existed (private_notes/session_log.md, "Large two step set"). In the
+RULE, fixed before the data existed (our working log, "Large two step set"). In the
 sign-flip tests all questions with the same hidden word flip together; the 90% interval draws hidden
 words. LOW = overlap under 0.2 (see make_two_step_extra.py).
   RIGHT WORD ACTS   D-whole is above 0, p < 0.01, and above 0 on average in at least three quarters of

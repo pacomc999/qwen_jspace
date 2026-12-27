@@ -13,7 +13,7 @@ Edit: at layers 15 to 21 (EARLY) or 30 to 36 (LATE), at every prompt token but t
 lens direction goes to 0. CONTROL: changes of the same signed sizes along another word of the category (the second one
 if Qwen's own AVOID answer is the first). p = probability that the reply starts with the concept, in any spelling.
 
-RULE, fixed before the sentences (private_notes/session_log.md, "Finding 24")
+RULE, fixed before the sentences (our working log, "Finding 24")
   Gate             p at least .85 in NAME and at most .15 in AVOID. Under 30 sentences: CANNOT BE JUDGED (up to 20 new
                    sentences may be written, once)
   AVOIDANCE BREAKS in AVOID, log p under EARLY above normal and above the control, p < 0.01 each, and mean p at least

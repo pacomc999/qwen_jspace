@@ -30,7 +30,7 @@ Then replay slices of the change that this full swap made:
 All but the last have a shuffled twin. Score = change in log p(new answer) - log p(old answer).
 Gain = score minus the twin's score.
 
-RULE, fixed before any run (private_notes/session_log.md, "The four streams"), sign-flip tests:
+RULE, fixed before any run (our working log, "The four streams"), sign-flip tests:
   HOLDS THE WORD   on its own, the stream ranks the question's hidden word better than hidden words of
                    other questions, p < 0.0125
   SPLIT OF ROLES   of two streams, one is better at the hidden word and the other at the next word, each

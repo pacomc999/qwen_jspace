@@ -13,7 +13,7 @@ Count = tokens of the passage at which a number word (eleven to nineteen, twenty
 from 15 to 36. The passage has the same tokens in all three prompts. Qwen splits two digit numbers into single digits,
 which stand for too much, so digits are not counted.
 
-RULE, fixed before this script (private_notes/session_log.md, "20, line length")
+RULE, fixed before this script (our working log, "20, line length")
   GATE    the DIRECT answer lies within 3 of the true length in at least 8 of 11 passages, and the first full line written
           under CONTINUE is at most as long as the width and at most 10 shorter in at least 8 of 11 (40 new tokens).
           Else CANNOT BE JUDGED: Qwen does not do the task.

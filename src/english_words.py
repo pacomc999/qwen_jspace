@@ -28,7 +28,7 @@ STEP 2  the swaps: layers 15 to 36, double strength (or --strength 1), prompt on
     third language, equal length   its change made as long as the English one in every layer
 Score = change in log p(new foreign answer) - log p(old foreign answer).
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 12, English words"). In the
+RULE, fixed before any run (our working log, "Finding 12, English words"). In the
 sign-flip tests all items with the same English answer flip together, as they are not independent:
   SWAPS            real beats its twin and the unrelated word, p < 0.01 each, and real minus twin is
                    above 0 in at least 3 of the 4 big languages

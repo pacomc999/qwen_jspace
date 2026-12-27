@@ -27,7 +27,7 @@ In b the lens is also read at the last token of the sum and at the full stop aft
     T(value) = first layer from 10 to 38 where E reaches half of its own largest value there. No T if E is never
                above 0; such problems leave the order test and are counted.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 16")
+RULE, fixed before any run (our working log, "Finding 16")
   PRESENT   mean E over layers 20 to 38 above 0, p < 0.01, for step 1 and for step 2
   ORDER     T(step 1) below T(step 2) in at least two thirds of the problems without a tie, p < 0.01 (sign flips
             of the differences), and the mean difference has the same sign in both forms

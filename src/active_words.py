@@ -17,7 +17,7 @@ Data: 10 WikiText prompts no other test here uses, 10 positions each (16 or late
 Everything is done twice: for h as it is (decides), and without the layer's mean state, which comes
 from the other nine prompts (shown beside it).
 
-RULE, fixed before any run (private_notes/session_log.md, findings 27 and 28):
+RULE, fixed before any run (our working log, findings 27 and 28):
   occupancy        the first word number at which the words add less than the control, two words in a
                    row (64 if that never happens). So 1 means nothing active
   27 REPLICATES    median occupancy 10 to 50 against random AND at least 5 against random mixes, each

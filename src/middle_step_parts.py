@@ -20,7 +20,7 @@ countries, with their two swap words. Push: record the J swap (hidden to word 1,
 D = lead of answer 1 over answer 2 after swap 1, minus the same after swap 2, halved. ON TOP = the new answer's
 first token is the top next word, mean of both swaps. p from sign flips over the questions (one country each).
 
-RULE, fixed before any probe (private_notes/session_log.md, "Finding 15")
+RULE, fixed before any probe (our working log, "Finding 15")
   CANNOT BE JUDGED  under 20 questions right without an edit; J vector ON TOP under 40% or its D not above the
                     twin's (p < 0.01); or the probes do not hold their country (middle lens rank, best layer, above 100)
   REPLICATES        D of the J part above the visible rest, p < 0.01; J part ON TOP at least two thirds of the

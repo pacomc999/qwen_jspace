@@ -23,7 +23,7 @@ never the first token. Neither score is enough alone. A whole swap also pushes t
 not, because the words overlap. A trimmed swap leaves out the AVERAGE push on an answer over many texts, also
 where the new word really brings that answer along, so it leans towards "only the asked fact".
 
-RULE, fixed before any run (private_notes/session_log.md, "Asked or brought along?"). D of b, once for the
+RULE, fixed before any run (our working log, "Asked or brought along?"). D of b, once for the
 trimmed swaps (T) and once for the whole swaps (W); how the two are joined stands below.
 Tests flip signs for all questions of a hidden word together; the 90% intervals draw hidden words.
 share = mean D(OTHER) / mean D(ASKED).

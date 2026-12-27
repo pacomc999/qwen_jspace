@@ -17,7 +17,7 @@ does not print its prompt, so this one is ours. Half of the histories end in B; 
 M = log p(other letter) - log p(last letter). FLIP = the more likely of the two letters
 changes in the wanted direction: happy to the other letter, sad to the last one.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 13")
+RULE, fixed before any run (our working log, "Finding 13")
   Gate              without an edit, happy gives the last letter and sad the other one, both in at least 6 of 8
                     histories; otherwise no swap is run. Two other wordings may be tried (--wording 2, 3)
   REPLICATES        x2 flips at least half of the happy and half of the sad prompts; twin and unrelated at most

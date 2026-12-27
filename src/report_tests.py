@@ -356,7 +356,7 @@ def dose_numbers(trials, words, strength):
 
 
 def dose_verdict(n):
-    """The Skeptic's rule for one strength, fixed before the run (private_notes/session_log.md)."""
+    """The reviewer's rule for one strength, fixed before the run (our working log)."""
     if n["name top 1"] >= 0.5 and n["random top 1"] <= 0.1 and n["start top 1"] <= 0.1:
         return "REPLICATED"
     real = (n["name top 5"] >= 0.35 and n["p top 5"] < 0.01

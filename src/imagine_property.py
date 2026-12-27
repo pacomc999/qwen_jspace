@@ -14,7 +14,7 @@ NEUTRAL of the other 15 stimuli, after its J part (25 words) was taken out. Both
 under NEUTRAL, divided by the spread of all 16 NEUTRAL states along the same direction, per layer; then the mean over
 the layers.
 
-RULE, fixed before the stimuli (private_notes/session_log.md, "Finding 8")
+RULE, fixed before the stimuli (our working log, "Finding 8")
   PROBE WORKS  REAL at least 3, p < 0.01 (only such categories are judged; under 3 of them: CANNOT BE JUDGED)
   LENS MOVES   IMAGINE at least 2, p < 0.01
   PROBE STAYS  90% interval of IMAGINE inside -1 to 1, and its upper end at most a third of REAL

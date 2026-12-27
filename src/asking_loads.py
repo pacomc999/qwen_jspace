@@ -15,7 +15,7 @@ Wanted are the expected words, or for comparison their opposites (the file's foi
 which stands in every question). All spellings that are one token count. Expected words and
 foils are compared per spelling, because a longer list has more chances.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 7")
+RULE, fixed before any run (our working log, "Finding 7")
   counted items      the own question is answered with an expected word. Fewer than 6: CANNOT BE JUDGED
   REPLICATES         own above next word in at least 6 counted items and below in none, p < 0.05 (exact sign
                      flips); expected words above foils in at least 5; own above other in at least 5

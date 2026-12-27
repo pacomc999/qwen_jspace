@@ -21,7 +21,7 @@ both orders and all sentences together.
 D2 = share of tokens with both tasks, minus (share with one) x (share with the other), all inside the
 double run. If two tasks only weaken each other everywhere, D falls but D2 stays near 0.
 
-RULE, fixed before any run (private_notes/session_log.md, "Finding 31, two tasks at once"):
+RULE, fixed before any run (our working log, "Finding 31, two tasks at once"):
   FIRST            given alone, a task is present at more tokens than without any instruction (sign-flip
                    p < 0.01, concepts and sums each), and both tasks of a pair are present at least once
                    in the double runs in 7 of 10 and 12 of 21 pairs. If not: CANNOT BE JUDGED

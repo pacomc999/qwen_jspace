@@ -24,7 +24,7 @@ the swapped word.)
 Score: does the written text fit the old language, the new one, or neither? A continuation (12 new
 tokens) is judged by the fixed lists of small words in SMALL_WORDS.
 
-RULE, fixed before any run (private_notes/session_log.md, test 4). Only answers that are right without
+RULE, fixed before any run (our working log, test 4). Only answers that are right without
 an edit count. PASS needs all of:
   - author and hello: 50% or more follow the swap, in each of the two
   - continue and oddity: 7 of 8 or more stay as they were, in each of the two

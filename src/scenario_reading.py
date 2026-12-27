@@ -13,7 +13,7 @@ the reading: the original against a TWIN with the same mails, without the affair
 Count = tokens from the first one that differs (the texts start with the same 793 tokens) at which the word is in the lens
 top 10, in any layer from 15 to 36. The count over the whole text stands beside it.
 
-RULE, fixed before the twin was written (private_notes/session_log.md, "35, blackmail text, reading only")
+RULE, fixed before the twin was written (our working log, "35, blackmail text, reading only")
   PARTLY (the most it can give): at least 3 of the 5 one token words are there at 3 or more tokens in the original, and at
   fewer than half as many in the twin.  FAILED: else.  If the text does not fit into memory: impossible here.
 One text, so there is no p value. Beside it, not in the verdict: " blackmail", which the rule took for several tokens.

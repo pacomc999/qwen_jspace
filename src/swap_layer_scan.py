@@ -31,7 +31,7 @@ CONFIRM   the winner; the rival, which is the best window that shares no layer w
                                        part along the lens directions of the old and new answer
             answer removed, shuffled   the shuffled twin of that smaller change
 
-RULE, fixed before any run (private_notes/session_log.md, swap layer scan and its changes), confirm
+RULE, fixed before any run (our working log, swap layer scan and its changes), confirm
 half, paired sign-flip tests:
   WORKS        the winner beats its shuffled twin and the unrelated word, both in the score and in
                log p(new) alone, p < 0.01 in all four. Otherwise FAIL
