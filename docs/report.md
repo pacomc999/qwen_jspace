@@ -33,8 +33,8 @@ Status on 27 December 2026:
 | done | **Qwen 4 on the laptop**: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens (`laptop/README.md`) |
 | done | swaps on Qwen 4 work part of the time, at double strength only (section 6.5) |
 | done | can it report its J-space? "Think of a sport" yes, injected thoughts no (section 6.6) |
-| done | replication of the paper on Qwen 4, 55 of 56 findings sorted: 5 replicated, 17 partly, 12 failed, 2 could not be judged, 19 not possible here (section 6.7) |
-| next | the last finding (names of several tokens); a fairer count of active words for four streams; why the scrambled lens wins on typo |
+| done | replication of the paper on Qwen 4, all 56 findings sorted: 5 replicated, 17 partly, 12 failed, 3 could not be judged, 19 not possible here (section 6.7) |
+| next | a fairer count of active words for four streams; why the scrambled lens wins on typo |
 
 ---
 
@@ -588,11 +588,10 @@ Normal strength is a plain trade of the two words. Double strength pushes twice 
 | replicated | 5 |
 | partly | 17 |
 | failed | 12 |
-| could not be judged (Qwen 4 cannot do the task well enough) | 2 |
-| not tried yet | 1 |
+| could not be judged (Qwen 4 cannot do the task well enough, or our tool failed its own check) | 3 |
 | not possible here (other models, training, or tools we do not have) | 19 |
 
-The 36 findings tested so far. Several are smaller versions of the paper's test; "partly" is the most those can give:
+The 37 findings we tested. Several are smaller versions of the paper's test; "partly" is the most those can give:
 
 | Finding | Result | In short |
 |---|---|---|
@@ -632,6 +631,7 @@ The 36 findings tested so far. Several are smaller versions of the paper's test;
 | Without the J-space, recall suffers and shallow tasks do not | failed | narrowly; sentiment, a shallow task, lost the most (6.13) |
 | Arithmetic steps appear in the order computed | not judged | Qwen solves too few of the sums that could tell (6.15) |
 | The length of a line is in the lens only when asked for | not judged | Qwen only estimates the length (6.15) |
+| Directions made from texts work for names of several tokens | not judged | our directions do not recognise their own names well enough (6.15) |
 
 "Failed" means that our version of the test did not show it on this model. It does not show that the paper is
 wrong about Claude.
@@ -844,6 +844,10 @@ version is friendly throughout, so threat may simply follow the tense tone. We c
 - **Order of arithmetic steps** (`arithmetic_order.py`): the test needs sums whose steps run against the reading order. Qwen 4 answered at most 2 of 4 of those in one go, in three wordings.
 - **Length of a line** (`line_length.py`): Qwen continues a text in lines of about the right length, but when asked how long the first line is it only gives a rough
   estimate, and number words hardly appear in the lens in either case.
+- **Names of several tokens** (`name_templates.py`): the lens only knows single tokens, so for names such as Machu Picchu we made directions from 25 short
+  descriptions each and kept 5 more aside for a check. In the texts kept aside, a direction pointed to its own name among 20 in only 56% (we asked for 80%), so we ran no swap. After our
+  texts Qwen goes on with the name in only 5% (2% if "the" for the Taj Mahal is not counted), so its state is probably not that of a model about to say the name. Other endings did not solve
+  this: in a trial with 5 other names it was 21% for the best 30 of 40 endings (we asked for 50%).
 
 ---
 

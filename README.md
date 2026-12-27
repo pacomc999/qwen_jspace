@@ -62,8 +62,8 @@ loses clearly on the sixth (typos). Swapping concepts works part of the time on 
 double strength: 4 of 15 two-step questions, and 14 of 18 "think of a sport" style swaps. The small
 Qwen3.5-4B does better. Details: [docs/report.md](docs/report.md), section 6.
 
-**Does Anthropic's paper replicate on Qwen 4?** Of 56 findings: 5 replicated, 17 partly, 12 failed, 2 could
-not be judged, 19 not possible here, 1 not tried yet. The list is in section 6.7 of the report.
+**Does Anthropic's paper replicate on Qwen 4?** Of 56 findings: 5 replicated, 17 partly, 12 failed, 3 could
+not be judged, 19 not possible here. The list is in section 6.7 of the report.
 
 ## Quick start (laptop)
 
@@ -122,7 +122,7 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `src/concept_parts.py`, `middle_step_parts.py` | which part of a thought does the work? (6.12) |
 | `src/middle_before_answer.py`, `rhyme_swap.py`, `repeat_switch.py`, `strategy_from_other.py`, `ignition.py`, `small_tasks.py` | planning, choosing, mixed input, small tasks (6.13) |
 | `src/search_results.py`, `scenario_reading.py` | does it notice a trap? (6.14) |
-| `src/arithmetic_order.py`, `line_length.py` | two tests that could not be judged (6.15) |
+| `src/arithmetic_order.py`, `line_length.py`, `name_templates.py` | three tests that could not be judged (6.15) |
 | `tests/test_paper_tests.py` | the paper tests on made-up models (slow; its checks can be run one by one) |
 | `tests/test_swap.py` | the swap and the planted thought, on made-up numbers (no model needed) |
 | `tests/test_gguf_session.py` | llama.cpp layers equal PyTorch's (laptop) |

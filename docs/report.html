@@ -80,11 +80,11 @@ rectangular Jacobian (section 4). Other people's work, and what it means for us,
 </tr>
 <tr>
 <td>done</td>
-<td>replication of the paper on Qwen 4, 55 of 56 findings sorted: 5 replicated, 17 partly, 12 failed, 2 could not be judged, 19 not possible here (section 6.7)</td>
+<td>replication of the paper on Qwen 4, all 56 findings sorted: 5 replicated, 17 partly, 12 failed, 3 could not be judged, 19 not possible here (section 6.7)</td>
 </tr>
 <tr>
 <td>next</td>
-<td>the last finding (names of several tokens); a fairer count of active words for four streams; why the scrambled lens wins on typo</td>
+<td>a fairer count of active words for four streams; why the scrambled lens wins on typo</td>
 </tr>
 </tbody>
 </table>
@@ -1042,12 +1042,8 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>12</td>
 </tr>
 <tr>
-<td>could not be judged (Qwen 4 cannot do the task well enough)</td>
-<td>2</td>
-</tr>
-<tr>
-<td>not tried yet</td>
-<td>1</td>
+<td>could not be judged (Qwen 4 cannot do the task well enough, or our tool failed its own check)</td>
+<td>3</td>
 </tr>
 <tr>
 <td>not possible here (other models, training, or tools we do not have)</td>
@@ -1055,7 +1051,7 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 </tr>
 </tbody>
 </table>
-<p>The 36 findings tested so far. Several are smaller versions of the paper's test; "partly" is the most those can give:</p>
+<p>The 37 findings we tested. Several are smaller versions of the paper's test; "partly" is the most those can give:</p>
 <table>
 <thead>
 <tr>
@@ -1244,6 +1240,11 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>The length of a line is in the lens only when asked for</td>
 <td>not judged</td>
 <td>Qwen only estimates the length (6.15)</td>
+</tr>
+<tr>
+<td>Directions made from texts work for names of several tokens</td>
+<td>not judged</td>
+<td>our directions do not recognise their own names well enough (6.15)</td>
 </tr>
 </tbody>
 </table>
@@ -1543,6 +1544,10 @@ version is friendly throughout, so threat may simply follow the tense tone. We c
 <li><strong>Order of arithmetic steps</strong> (<code>arithmetic_order.py</code>): the test needs sums whose steps run against the reading order. Qwen 4 answered at most 2 of 4 of those in one go, in three wordings.</li>
 <li><strong>Length of a line</strong> (<code>line_length.py</code>): Qwen continues a text in lines of about the right length, but when asked how long the first line is it only gives a rough
   estimate, and number words hardly appear in the lens in either case.</li>
+<li><strong>Names of several tokens</strong> (<code>name_templates.py</code>): the lens only knows single tokens, so for names such as Machu Picchu we made directions from 25 short
+  descriptions each and kept 5 more aside for a check. In the texts kept aside, a direction pointed to its own name among 20 in only 56% (we asked for 80%), so we ran no swap. After our
+  texts Qwen goes on with the name in only 5% (2% if "the" for the Taj Mahal is not counted), so its state is probably not that of a model about to say the name. Other endings did not solve
+  this: in a trial with 5 other names it was 21% for the best 30 of 40 endings (we asked for 50%).</li>
 </ul>
 <hr />
 <h2>7. Glossary</h2>
