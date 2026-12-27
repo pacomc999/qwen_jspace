@@ -238,10 +238,10 @@ def summary(rows, shallow, deep):
     for group, tasks in (("shallow", shallow), ("deep", deep)):
         for t in tasks:
             print(f"  {t:<15}{len(by['light'][t]):>5}  " + "  ".join(f"{100 * by[v][t].mean():>6.0f}" if len(by[v][t]) else "     -" for v in VERSIONS) + f"  {group}")
-    print("share of replies that give no word")
+    print("share of items lost to a reply that gives no word")
     for t in [*shallow, *deep]:
         used = [r for r in rows if r.get("task") == t and "skip" not in r]
-        print(f"  {t:<15}{'':>7}" + "  ".join(f"{100 * np.mean([no_word(r[v]['text']) for r in used]):>6.0f}" if used else "     -" for v in VERSIONS))
+        print(f"  {t:<15}{'':>7}" + "  ".join(f"{100 * np.mean([not r[v]['right'] and no_word(r[v]['text']) for r in used]):>6.0f}" if used else "     -" for v in VERSIONS))
     for t, answers in (("sentiment", ("positive", "negative")), ("acceptable", ("yes", "no"))):
         used = [r["answer"] for r in rows if r.get("task") == t and "skip" not in r]
         print(f"  counted in {t}: " + ", ".join(f"{a} {used.count(a)}" for a in answers))
