@@ -3,6 +3,7 @@
     .venv/Scripts/python src/small_tasks.py --smoke      (one item per task that does not count, only checks)
     .venv/Scripts/python src/small_tasks.py              (about 2 hours)
     .venv/Scripts/python src/small_tasks.py --summary
+    .venv/Scripts/python src/small_tasks.py --wordings   (no edits: which wording gets one word answers?)
 
 In the paper 14 tasks are run without the J-space: recall and writing suffer, shallow tasks do not. Here 8 small tasks
 with one word answers. SHALLOW, the answer stands in the prompt: sentiment, odd one out, passage, acceptable sentence.
@@ -22,6 +23,9 @@ the difference between the two groups counts.
   model still gets half of the two-answer tasks right), and 25 points larger than the same difference under TWIN.
   CANNOT BE JUDGED: under 15 items in more than one task or under 5 in any, or STRONG costs every task 80 points or more while LIGHT costs none
   more than 10.
+WORDINGS, added 27 Dec after the smoke run and before any counted item: Qwen gave 0 of 30 translations as the first word, it
+put them in quotes or made a quiz of the sentence. For translation and analogy the first wording in the list with 20 of 30
+right is taken, else the best one. Only the answers without an edit are looked at.
 Wording: "tasks whose answer must be produced suffer more than tasks whose answer is there".
 
 Every item is saved at once; run again to continue. Nothing is shown before all items are done.
@@ -30,6 +34,7 @@ Every item is saved at once; run again to continue. Nothing is shown before all 
 import argparse
 import json
 import random
+import re
 import sys
 import zlib
 
@@ -47,6 +52,12 @@ DATA = report_tests.ROOT / "data" / "small_tasks.json"
 LIGHT, STRONG, WANTED, FEWEST, TOP, SEED = range(15, 22), range(15, 37), 20, 15, 10, 2
 OPEN = ("odd one out", "passage")            # shallow tasks with more than two possible answers
 VERSIONS, NAME, MOST_PER_KIND = ("light", "strong", "twin"), "small_tasks_qwen4", 4
+
+
+# The first wording is the one the items were written with. {0}, {1}, {2}: the parts found by PARTS
+PARTS = {"translation": r'The (\w+) word "(\w+)" means in English', "analogy": r"(\w+) is to (\w+) as (\w+) is to"}
+WORDINGS = {"translation": ('The {0} word "{1}" means in English', "{0}: {1}\nEnglish:", "The {0} word {1} translates into English as"),
+            "analogy": ("{0} is to {1} as {2} is to", "Analogy: {0} is to {1} as {2} is to", "{0} : {1} = {2} :")}
 
 
 # ---- Items ----
@@ -100,6 +111,26 @@ def try_item(session, lens, item, name):
                         "size": float(np.sqrt(sum((c.astype(np.float64) ** 2).sum() for c in changes[version].values()))),
                         "layers": sorted(changes[version])}
     return row
+
+
+def try_wordings(session, trials, tasks):
+    """Every task without an edit; translation and analogy in each wording. Two step facts are known to be right."""
+    for task, items in tasks.items():
+        for w, wording in enumerate(WORDINGS.get(task, (None,))):
+            for n, item in enumerate(items if task != "two step fact" else []):
+                name = f"{task}/{w}/{n}"
+                if name in trials.done:
+                    continue
+                prompt = wording.format(*re.match(PARTS[task], item["prompt"]).groups()) if wording else item["prompt"]
+                wrong, _, run, _, _ = why_not(session, {**item, "prompt": prompt, "kind": None})
+                trials.add({"id": name, "task": task, "wording": w, "right": wrong is None, "answer": item["answer"], "text": run.text})
+    for task in tasks:
+        rights = [sum(r["right"] for r in trials.rows if r["task"] == task and r["wording"] == w) for w in range(len(WORDINGS.get(task, (None,))))]
+        if task in WORDINGS:
+            enough = [w for w, n in enumerate(rights) if n >= WANTED]
+            print(f"{task}: right {rights} of 30, wording {enough[0] if enough else int(np.argmax(rights))} is taken")
+        elif task != "two step fact":
+            print(f"{task}: right {rights[0]} of 30")
 
 
 def run_all(session, lens, trials, tasks, smoke=False):
@@ -201,9 +232,13 @@ def main():
     parser.add_argument("--smoke", action="store_true", help="one item per task from the end of the list, only checks")
     parser.add_argument("--summary", action="store_true", help="only print the totals so far")
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
+    parser.add_argument("--wordings", action="store_true", help="no edits: how many answers are right in which wording")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     tasks, shallow, deep = material()
+    if args.wordings:
+        try_wordings(GGUFSession(play.MODELS["qwen4"]["gguf"], n_ctx=args.n_ctx, repack=False), Trials(NAME + "_wordings"), tasks)
+        return
     trials = Trials(NAME + ("_smoke" if args.smoke else ""))
     if not args.summary:
         preset = play.MODELS["qwen4"]
