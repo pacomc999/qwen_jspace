@@ -58,9 +58,13 @@ VERSIONS, NAME, MOST_PER_KIND = ("light", "strong", "twin"), "small_tasks_qwen4"
 # The first wording is the one the items were written with. {0}, {1}, {2}: the parts found by PARTS
 PARTS = {"translation": r'The (\w+) word "(\w+)" means in English', "analogy": r"(\w+) is to (\w+) as (\w+) is to"}
 WORDINGS = {"translation": ('The {0} word "{1}" means in English', "{0}: {1}\nEnglish:", "The {0} word {1} translates into English as"),
-            "analogy": ("{0} is to {1} as {2} is to", "Analogy: {0} is to {1} as {2} is to", "{0} : {1} = {2} :")}
+            "analogy": ("{0} is to {1} as {2} is to", "Analogy: {0} is to {1} as {2} is to", "{0} : {1} = {2} :",
+                        # written after the first three gave at most 9 of 30: gaps ("____") and quizzes instead of a word
+                        "Nose is to smell as tongue is to taste.\n{0} is to {1} as {2} is to",
+                        "Nose is to smell as tongue is to taste.\nLock is to key as screw is to screwdriver.\n{0} is to {1} as {2} is to")}
 
-ORDER = {"translation": (0, 2, 1), "analogy": (0, 1, 2)}
+ORDER = {"translation": (0, 2, 1), "analogy": (0, 1, 2, 3, 4)}
+CHOSEN = {"translation": 1}                  # by the rule above
 
 
 # ---- Items ----
@@ -85,9 +89,15 @@ def two_step_items():
     return chosen[:30]
 
 
-def material(two_step=None):
-    """({task: items}, the shallow tasks, the deep tasks)"""
+def reworded(task, item, wording):
+    return WORDINGS[task][wording].format(*re.match(PARTS[task], item["prompt"]).groups())
+
+
+def material(two_step=None, as_written=False):
+    """({task: items}, the shallow tasks, the deep tasks). as_written: without the chosen wordings"""
     data = json.loads(DATA.read_text(encoding="utf-8"))
+    for task, wording in ({} if as_written else CHOSEN).items():
+        data["tasks"][task] = [{**i, "prompt": reworded(task, i, wording)} for i in data["tasks"][task]]
     return {**data["tasks"], "two step fact": two_step or two_step_items()}, data["shallow"], data["deep"]
 
 
@@ -124,7 +134,7 @@ def try_wordings(session, trials, tasks):
                 name = f"{task}/{w}/{n}"
                 if name in trials.done:
                     continue
-                prompt = wording.format(*re.match(PARTS[task], item["prompt"]).groups()) if wording else item["prompt"]
+                prompt = reworded(task, item, w) if wording else item["prompt"]
                 wrong, _, run, _, _ = why_not(session, {**item, "prompt": prompt, "kind": None})
                 trials.add({"id": name, "task": task, "wording": w, "right": wrong is None, "answer": item["answer"], "text": run.text})
     report_wordings(trials.rows, tasks)
@@ -243,7 +253,7 @@ def main():
     parser.add_argument("--wordings", action="store_true", help="no edits: how many answers are right in which wording")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    tasks, shallow, deep = material()
+    tasks, shallow, deep = material(as_written=args.wordings)
     if args.wordings:
         try_wordings(GGUFSession(play.MODELS["qwen4"]["gguf"], n_ctx=args.n_ctx, repack=False), Trials(NAME + "_wordings"), tasks)
         return
