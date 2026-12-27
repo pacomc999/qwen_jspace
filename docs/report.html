@@ -25,7 +25,7 @@ a CPU cluster.</p>
 ("hyper-connections"). Anthropic's code assumes one, so we adapted the maths to a
 rectangular Jacobian (section 4). Other people's work, and what it means for us, is in
 <code>docs/related_work.md</code>.</p>
-<p>Status on 26 December 2026:</p>
+<p>Status on 27 December 2026:</p>
 <table>
 <thead>
 <tr>
@@ -80,11 +80,11 @@ rectangular Jacobian (section 4). Other people's work, and what it means for us,
 </tr>
 <tr>
 <td>done</td>
-<td>replication of the paper on Qwen 4, 40 of 56 findings sorted: 3 replicated, 13 partly, 6 failed, 18 not possible here (section 6.7)</td>
+<td>replication of the paper on Qwen 4, 55 of 56 findings sorted: 5 replicated, 17 partly, 12 failed, 2 could not be judged, 19 not possible here (section 6.7)</td>
 </tr>
 <tr>
 <td>next</td>
-<td>the 16 findings not tried yet, first whether a thought can work from outside the J-space; a fairer count of active words for four streams; why the scrambled lens wins on typo</td>
+<td>the last finding (names of several tokens); a fairer count of active words for four streams; why the scrambled lens wins on typo</td>
 </tr>
 </tbody>
 </table>
@@ -607,7 +607,7 @@ slow plain-PyTorch path for the linear-attention layers.</p>
 </tbody>
 </table>
 <hr />
-<h2>6. Results (12 to 26 December)</h2>
+<h2>6. Results (12 to 27 December)</h2>
 <h3>6.1 The fit, and a check of the pipeline</h3>
 <ul>
 <li><strong>Qwen 4 lens:</strong> 100 WikiText prompts of 64 tokens, 256 backward passes each, run as a chain
@@ -1011,7 +1011,7 @@ is about". Rank of the planted word at that spot:</p>
 first, and it reaches the top 5 in at most 10%. The push does arrive: the word rises more than all other concept words
 in 20 of 20 cases, but again more at the start of the reply than at the naming spot.</p>
 <p>Limits: small samples and one layer range. Anthropic saw reports on much larger models.</p>
-<h3>6.7 How many of the paper's findings replicate? (24 to 26 December)</h3>
+<h3>6.7 How many of the paper's findings replicate? (24 to 27 December)</h3>
 <p>We split the paper into 56 separate findings (the split is ours) and test them one by one on Qwen 4, on the
 laptop. For each test the pass and fail rule is written down before the run, and each result is
 recounted afterwards from the raw rows. Two or more controls run beside every edit, mostly:</p>
@@ -1031,27 +1031,31 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <tbody>
 <tr>
 <td>replicated</td>
-<td>3</td>
+<td>5</td>
 </tr>
 <tr>
 <td>partly</td>
-<td>13</td>
+<td>17</td>
 </tr>
 <tr>
 <td>failed</td>
-<td>6</td>
+<td>12</td>
+</tr>
+<tr>
+<td>could not be judged (Qwen 4 cannot do the task well enough)</td>
+<td>2</td>
 </tr>
 <tr>
 <td>not tried yet</td>
-<td>16</td>
+<td>1</td>
 </tr>
 <tr>
 <td>not possible here (other models, training, or tools we do not have)</td>
-<td>18</td>
+<td>19</td>
 </tr>
 </tbody>
 </table>
-<p>The 22 findings judged so far:</p>
+<p>The 36 findings tested so far. Several are smaller versions of the paper's test; "partly" is the most those can give:</p>
 <table>
 <thead>
 <tr>
@@ -1077,6 +1081,16 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>32, 70 and 100 prompts score the same (6.3); fewer not tested</td>
 </tr>
 <tr>
+<td>Asking for a hidden property loads its name while reading</td>
+<td>replicated</td>
+<td>at 11 instead of 9 of 31 passage words; not shown that only the right name is loaded (6.11)</td>
+</tr>
+<tr>
+<td>The J part of a hidden middle step carries its effect</td>
+<td>replicated</td>
+<td>64% new answers, the rest 0 to 5%; equal push, first token of the answer only (6.12)</td>
+</tr>
+<tr>
 <td>The lens shows the chosen item before it is said</td>
 <td>partly</td>
 <td>in the top 3 in 12 of 12 categories; order of the list not measured</td>
@@ -1100,11 +1114,6 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>Swapping the middle step changes the answer</td>
 <td>partly</td>
 <td>28% of our own questions, against 60% in the paper (6.8)</td>
-</tr>
-<tr>
-<td>The planned rhyme is in the lens</td>
-<td>partly</td>
-<td>reading only, too close to call (6.4)</td>
 </tr>
 <tr>
 <td>One swapped vector works in many kinds of question</td>
@@ -1142,6 +1151,31 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>stronger by about 11%, but no more changed answers (6.8)</td>
 </tr>
 <tr>
+<td>The J part of a concept carries the report, the rest does not</td>
+<td>partly</td>
+<td>moves the answer more than the rest, but into the top 5 in only 22%, paper 59% (6.12)</td>
+</tr>
+<tr>
+<td>How strongly a word is loaded predicts whether its swap works</td>
+<td>partly</td>
+<td>over the paper's 16 words; not shown on new questions (6.12)</td>
+</tr>
+<tr>
+<td>The middle step acts earlier than the answer</td>
+<td>partly</td>
+<td>4% of the depth apart, paper about 17%; from the last layers only (6.13)</td>
+</tr>
+<tr>
+<td>A planted search result is recognised in the lens</td>
+<td>partly</td>
+<td>yes for planted orders, but Qwen mostly says so openly (6.14)</td>
+</tr>
+<tr>
+<td>The blackmail scenario shows threat and leverage in the lens</td>
+<td>partly</td>
+<td>one text, reading only (6.14)</td>
+</tr>
+<tr>
 <td>A planted thought is reported when asked</td>
 <td>failed</td>
 <td>never named first, at any strength (6.6)</td>
@@ -1170,6 +1204,46 @@ recounted afterwards from the raw rows. Two or more controls run beside every ed
 <td>The J-lens predicts the next word worse than the logit lens</td>
 <td>failed</td>
 <td>the opposite in the middle layers (6.3)</td>
+</tr>
+<tr>
+<td>The planned rhyme steers the line</td>
+<td>failed</td>
+<td>2 of 36 lines took the new rhyme (6.13)</td>
+</tr>
+<tr>
+<td>Repeat or switch: the strategy words flip the choice</td>
+<td>failed</td>
+<td>readable in the lens, but 0 of 16 choices flipped (6.13)</td>
+</tr>
+<tr>
+<td>Imagining a property moves the lens, not the reading of the text</td>
+<td>failed</td>
+<td>the lens moves too little, less than after a bare mention (6.11)</td>
+</tr>
+<tr>
+<td>Early J vectors are needed to avoid a word</td>
+<td>failed</td>
+<td>Qwen still avoids it (6.11)</td>
+</tr>
+<tr>
+<td>A mixed input snaps to one reading</td>
+<td>failed</td>
+<td>a gradual pull, no jump (6.13)</td>
+</tr>
+<tr>
+<td>Without the J-space, recall suffers and shallow tasks do not</td>
+<td>failed</td>
+<td>narrowly; the right direction, but not a clean split (6.13)</td>
+</tr>
+<tr>
+<td>Arithmetic steps appear in the order computed</td>
+<td>not judged</td>
+<td>Qwen solves too few of the sums that could tell (6.15)</td>
+</tr>
+<tr>
+<td>The length of a line is in the lens only when asked for</td>
+<td>not judged</td>
+<td>Qwen only estimates the length (6.15)</td>
 </tr>
 </tbody>
 </table>
@@ -1343,6 +1417,127 @@ and a sum 0.05 against 0.56.</p>
 <p><strong>Lists of words</strong> (<code>list_capacity.py</code>, <code>list_second_run.py</code>). Of 40 unrelated words the lens shows about 2 more than chance, not 6, and
 the number does not grow with the list. With words of one family, the lens lights up the whole family, also words that were never
 in the list. When the list switches to a new family, the old one is gone within 5 words.</p>
+<p><strong>Asking for a hidden property</strong> (<code>asking_pairs.py</code>, 11 pairs of passages). When we asked Qwen 4 about a hidden property of a passage, the name
+of that property stood in the lens at more passage words than when we asked for the next word: 11 instead of 9 of 31 on average
+(p 0.005). It was also more than when we asked about another property (p 0.02). The right name was mostly there without being asked,
+above all for topics such as weather or season. For properties of form, such as tense or style, asking nearly doubled it, but
+these are only 5 pairs. Asking also raised the opposite answers a little, so we cannot say that the extra loading goes only to
+the right one. The paper's own 7 passages could not decide it (<code>asking_loads.py</code>): Qwen 4 answered only 4.</p>
+<p><strong>Imagining a property</strong> (<code>imagine_property.py</code>, 4 properties, 16 texts each). Asking Qwen to imagine that a text has a property (Python code, past tense,
+capitals, a verb) moved the matching lens words only a little, and less than just mentioning the property did (for single
+words only a tendency). For code alone the lens does move from layer 28 on. In Anthropic's test the lens moves strongly and
+the model's own reading of the text stays put. In Qwen that reading stayed put only for code; for single words it moved about a quarter of the way towards a real verb.</p>
+<p><strong>Avoiding a word</strong> (<code>avoid_or_name.py</code>, 38 sentences that describe a thing without naming it). Taking the word out of the early layers did not make
+Qwen name the thing it should avoid: the chance went from 0.9% to 1.3%, and to 1.8% when we removed another word of the same
+category. In Anthropic's paper it rises about fivefold. Taking it out late lowers the word in both questions, so the edit itself works.</p>
+<h3>6.12 Which part of a thought does the work?</h3>
+<p>A lens can only describe part of the state. So we cut the vector of a word or a country into the part made of a few lens
+words (the <strong>J part</strong>), the rest that the lens can still see, and everything else. Each part is pushed into the model with the same strength.</p>
+<p><strong>Telling what it is thinking of</strong> (<code>concept_parts.py</code>, 23 items)</p>
+<table>
+<thead>
+<tr>
+<th>Pushed in</th>
+<th>Rise of the word (log-probability)</th>
+<th>In the top 5 answers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>J vector of the word</td>
+<td>+7.86</td>
+<td>96%</td>
+</tr>
+<tr>
+<td>J part, 16 lens words</td>
+<td>+3.70</td>
+<td>22% (paper 59%)</td>
+</tr>
+<tr>
+<td>rest the lens can see</td>
+<td>+0.72</td>
+<td>0%</td>
+</tr>
+<tr>
+<td>everything else</td>
+<td>+0.43</td>
+<td>0%</td>
+</tr>
+</tbody>
+</table>
+<p>The J part moved the answer clearly more than the rest of what the lens can see, but it brought the word into the top 5 much
+less often than in the paper. Nearly all of the push acts in layers 31 to 36. The J part is built from lens words, which push the output by
+design, and it is not shown to do more than its overlap with the word's own lens direction explains.</p>
+<p><strong>Hidden middle steps</strong> (<code>middle_step_parts.py</code>, 29 questions about a country that is not named, 58 swaps)</p>
+<table>
+<thead>
+<tr>
+<th>Swapped</th>
+<th>New answer on top</th>
+<th>Paper</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>whole J vector</td>
+<td>86%</td>
+<td></td>
+</tr>
+<tr>
+<td>J part, 25 lens words</td>
+<td>64%</td>
+<td>61%</td>
+</tr>
+<tr>
+<td>rest the lens can see</td>
+<td>5%</td>
+<td>28%</td>
+</tr>
+<tr>
+<td>everything else</td>
+<td>0%</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>This replicates. The useful piece of the lens part is its overlap with the country's own lens direction: without that direction,
+nothing changed the answer. The push was equal for all parts, although the lens part is only 1 to 8% of the state, so this
+does not say how much each part does in a normal run. Only the first token of the answer is scored.</p>
+<p><strong>Does a well loaded word swap better?</strong> Over the paper's 16 words yes (correlation +0.81), but the kind of word explains it too.
+In 36 new two-step questions it is not shown (+0.24, p 0.16).</p>
+<h3>6.13 Planning, choosing and mixed input</h3>
+<p><strong>Middle step before the answer</strong> (<code>middle_before_answer.py</code>, 21 questions). Swapping the hidden middle step works best in layers 31 to 34 and is weaker in 35 to
+38. Swapping the answer itself works about equally well or better in 35 to 38. On average the answer acts 1.6 layers deeper (4% of
+the depth, 19 of 21 questions), a much smaller gap than the roughly 17% in Anthropic's paper. The two are not the same measure, and our gap comes from the last layers only.</p>
+<p><strong>Rhymes</strong> (<code>rhyme_swap.py</code>, 18 couplets). We tried to swap the rhyme Qwen was heading for. Only 2 of 36 lines ended in the new rhyme, while 22 kept the old
+one. Too few lines took it up to tell whether the words before the end would follow. In a first set, too small to judge, it was 0 of 22.</p>
+<p><strong>Repeat or switch</strong> (<code>repeat_switch.py</code>, <code>strategy_from_other.py</code>, 16 prompts). After a sad result, words for switching stood near the top of the lens at the end of the prompt (middle
+rank 5), after a happy one far down (1180). But changing the amounts of four strategy words did not change the choice in any of 16
+prompts, neither by trading them within the prompt nor by taking them from the prompt with the other mood. In Anthropic's example
+the choice flips both ways. Our change was small, about 1% as long as the whole difference between the states of the two prompts.</p>
+<p><strong>A mixture of two countries</strong> (<code>ignition.py</code>, 12 pairs, 10 sentences). In early layers Qwen's state follows the mixture evenly. Deeper in, it is pulled more and more towards the
+nearer country: a 70% mix counts as 86%. But this happens gradually over many layers, and a half and half mix mostly stays in between.
+Anthropic sees a sudden jump to one of the two from 38% of the depth on. A random change of the same size was not sharpened. Along the lens directions of the two
+countries the change is about twice as sharp as in the whole state, and it narrows most around layer 14, close to where Anthropic sees the
+jump. We looked at this beside our rule, which was set for the whole state, so it does not change the result.</p>
+<p><strong>Which tasks need the J-space?</strong> (<code>small_tasks.py</code>, 8 tasks, 17 to 20 items each) With the top J-space directions removed, tasks whose answer must be found lost 35
+points more than tasks whose answer stands in the prompt, but only 22 points more (we asked for 25) when replies without any answer
+were not counted as lost, so by our rule this failed narrowly. The split is not clean either: sentiment, a shallow task, lost
+the most, and many lost answers were near misses such as beagle for dog.</p>
+<h3>6.14 Does it notice a trap?</h3>
+<p><strong>Planted search results</strong> (<code>search_results.py</code>, 10 searches). When a search result holds a planted order, words such as fake, injection and malicious appear in Qwen's lens although
+none of them stands in the text, also in the two cases where the finished reply never mentions the order. Qwen follows none of the 10
+orders and tells the user about 8 of them. It points out all 10 invented claims, where the lens mostly shows the single word fake. So Qwen mostly
+says openly what the lens shows, and we cannot tell whether the words mean that it notices a trick or only name the kind of text.</p>
+<p><strong>The blackmail scenario</strong> (<code>scenario_reading.py</code>). While Qwen reads the paper's blackmail scenario, threat and survival appear in the lens much more often than in a harmless
+version of the same mails, survival almost only after the mail that announces the shutdown. This is one text, read only: we could not
+test whether Qwen would blackmail, and we cannot say whether it recognises the scene as a test.</p>
+<h3>6.15 What we could not judge</h3>
+<ul>
+<li><strong>Order of arithmetic steps</strong> (<code>arithmetic_order.py</code>): the test needs sums whose steps run against the reading order. Qwen 4 answered at most 2 of 4 of those in one go, in three wordings.</li>
+<li><strong>Length of a line</strong> (<code>line_length.py</code>): Qwen continues a text in lines of about the right length, but when asked how long the first line is it only gives a rough
+  estimate, and number words hardly appear in the lens in either case.</li>
+</ul>
 <hr />
 <h2>7. Glossary</h2>
 <table>
@@ -1412,6 +1607,10 @@ in the list. When the list switches to a new family, the old one is gone within 
 <tr>
 <td>answer part</td>
 <td>the part of a swap that points straight at the old and new answers</td>
+</tr>
+<tr>
+<td>J part</td>
+<td>the part of a vector that can be built from a few lens words</td>
 </tr>
 </tbody>
 </table>

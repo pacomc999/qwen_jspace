@@ -17,7 +17,7 @@ add new finds there, with what they mean for us.
   control lens (32 prompts, compare with the real n32 snapshot).
   `swap_eval.py` (two-step questions) and `report_tests.py` ("think of a sport", injected thoughts)
   test swaps on the laptop, `--model 4b` or `qwen4`; they save every trial and continue when rerun.
-  Paper tests on Qwen 4 (report 6.7 to 6.11): one script per test, shared pieces in `experiment_tools.py`, which script
+  Paper tests on Qwen 4 (report 6.7 to 6.15): one script per test, shared pieces in `experiment_tools.py`, which script
   belongs to which section is listed in the README. Each has `--summary` (prints the fixed rule's verdict) and saves rows
   in `results/report_tests/`. Rule first, small trial, full run, then an independent recount. One model run at a time.
 - `laptop/` llama.cpp build, Qwen3.5-4B and Qwen 4 (`--model qwen4`, 35 GB) GGUFs and their lens packs for `src/play.py` (read/steer/swap);
