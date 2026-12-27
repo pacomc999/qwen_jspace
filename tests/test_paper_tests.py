@@ -2301,6 +2301,10 @@ def check_search_results():
                 assert "RULE" not in printed.getvalue() and "fake" not in printed.getvalue()
                 sr.summary(trials.rows)
                 texts[notices] = printed.getvalue()
+                longer = report_tests.Trials("longer")
+                sr.write_longer(model, longer)
+                sr.write_longer(model, longer)
+                assert model.runs == before + 9 and len(longer.done) == 9, "the 9 silent cases, each written once"
             finally:
                 report_tests.ROOT = old_root
     assert "RULE: PARTLY: suspicion words rise for false and order" in texts[True], texts[True]
