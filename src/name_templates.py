@@ -24,6 +24,13 @@ RULE, fixed before the texts (private_notes/session_log.md, "53, words of severa
   A hit: the top next word starts the new answer AND the written text begins with it (" it" alone is not Italy).
 Beside it: McNemar over the 20 swaps, the sizes of the changes, and how often Qwen goes on with the name after a text: its first
 piece or a fixed opener ("Mount" Vesuvius, "Arthur" Schopenhauer; list in data/name_pairs.json, fixed before the run). If that is under half, "the texts bring the topic, not clearly the name".
+
+SECOND SET (--set 2), decided after the first set missed the gate (56% among all) and before any swap; its result is final. The
+first endings ("The clue points to") made Qwen write "the", so the states did not stand before the name. Same descriptions, pairs,
+split, gate and rule; only the 30 endings are new. Stage "endings" tries 40 candidates (data/name_endings.json) on 5 names that the
+test never uses. By share of "goes on with the name", ties in list order: 30 endings, no last token more than 4 times, at most 15
+with a line break, at least 10 different last tokens, mean share at least 50%, else there is no second set. The 5 test endings are drawn
+at random (fixed seed) so that their last tokens stand in no training ending.
 """
 
 import argparse
@@ -48,6 +55,11 @@ TRAIN, TEXTS, PLACES, PEOPLE = 25, 30, 6, 4
 VERSIONS, NEW_WORDS = ("templates", "first pieces", "twin"), 6
 
 
+FIRST_SET, SECOND_SET = NAME, NAME + "_set2"
+CHOSEN = "name_endings_chosen.json"
+MOST_PER_TOKEN, MOST_QUIZ, FEWEST_TOKENS, SEED = 4, 15, 10, 53
+
+
 def folder():
     return report_tests.ROOT / "results" / "report_tests" / NAME
 
@@ -59,7 +71,65 @@ def material():
 def texts():
     """{name: its 30 texts}, each a description and an ending"""
     data = json.loads((DATA / "name_texts.json").read_text(encoding="utf-8"))
-    return {name: [f"{d} {e}" for d, e in zip(descriptions, data["endings"])] for name, descriptions in data["texts"].items()}
+    return {name: [joined(d, e) for d, e in zip(descriptions, endings_used())] for name, descriptions in data["texts"].items()}
+
+
+def joined(description, ending):
+    return description + ("" if ending.startswith("\n") else " ") + ending
+
+
+def endings_used():
+    """The first 25 stand in the training texts, the last 5 in the held out ones."""
+    file = CHOSEN if NAME == SECOND_SET else "name_texts.json"
+    return json.loads((DATA / file).read_text(encoding="utf-8"))["endings"]
+
+
+# ---- The endings of the second set ----
+
+def try_endings(session, trials):
+    data = json.loads((DATA / "name_endings.json").read_text(encoding="utf-8"))
+    for number, ending in enumerate(data["candidates"]):
+        for side in data["trial names"]:
+            key = f"{number}/{side['name']}"
+            if key in trials.done:
+                continue
+            wanted = {session.tokenize(" " + w)[0] for w in (side["name"], *side["openers"])}
+            top = int(np.argmax(session.run(joined(side["description"], ending)).first_logits))
+            trials.add({"id": key, "ending": number, "goes on with the name": top in wanted, "next word": session.piece(top)})
+
+
+def choose_endings(shares, last_tokens, quiz):
+    """Numbers of 25 training and 5 test endings, or None with the reason."""
+    chosen = []
+    for n in sorted(range(len(shares)), key=lambda n: (-shares[n], n)):
+        same = sum(last_tokens[c] == last_tokens[n] for c in chosen)
+        if len(chosen) < TEXTS and same < MOST_PER_TOKEN and not (quiz[n] and sum(quiz[c] for c in chosen) >= MOST_QUIZ):
+            chosen.append(n)
+    if len(chosen) < TEXTS or len({last_tokens[c] for c in chosen}) < FEWEST_TOKENS:
+        return None, "the 30 endings are not varied enough"
+    if np.mean([shares[c] for c in chosen]) < 0.5:
+        return None, f"Qwen goes on with the name after {np.mean([shares[c] for c in chosen]):.0%} of the best 30, 50% needed"
+    rng = np.random.default_rng(SEED)
+    for _ in range(100000):
+        test = sorted(rng.choice(chosen, TEXTS - TRAIN, replace=False).tolist())
+        training = sorted(set(chosen) - set(test))
+        if not {last_tokens[t] for t in test} & {last_tokens[t] for t in training}:
+            return training + test, "fine"
+    return None, "no draw keeps the last tokens of the test endings apart"
+
+
+def report_endings(session, trials):
+    candidates = json.loads((DATA / "name_endings.json").read_text(encoding="utf-8"))["candidates"]
+    shares = [np.mean([r["goes on with the name"] for r in trials.rows if r["ending"] == n]) for n in range(len(candidates))]
+    last = [session.tokenize(joined("A thing.", e))[-1] for e in candidates]
+    order, reason = choose_endings(shares, last, [e.startswith("\n") for e in candidates])
+    for n, e in enumerate(candidates):
+        print(f"{shares[n]:>5.0%}  {'test ' if order and n in order[TRAIN:] else 'train' if order and n in order else '     '}  {e!r}")
+    print(f"mean share of the chosen: {np.mean([shares[n] for n in order]):.0%}, {len({last[n] for n in order})} last tokens" if order else f"NO second set: {reason}")
+    if order:
+        text = json.dumps({"about": "Chosen by name_templates.py endings. The last 5 stand in the held out texts.", "endings": [candidates[n] for n in order]}, indent=1)
+        (DATA / CHOSEN).write_text(text, encoding="utf-8", newline="\n")
+    return bool(order)
 
 
 # ---- Which questions work ----
@@ -87,10 +157,12 @@ def usable_pairs(rows):
 def check(session, pairs):
     """No name, no piece of the own name, no answer of the pair in a text; the same 30 endings; 30 different descriptions."""
     good, all_texts = True, texts()
-    endings = json.loads((DATA / "name_texts.json").read_text(encoding="utf-8"))["endings"]
+    endings = endings_used()
     names = [s["name"] for p in pairs for s in p["names"]]
-    last_three = {tuple(e.split()[-3:]) for e in endings}
-    good &= len(last_three) == TEXTS
+    last = [session.tokenize(joined("A thing.", e))[-1] for e in endings]
+    good &= len(set(endings)) == TEXTS
+    if NAME == SECOND_SET:
+        good &= len(set(last)) >= FEWEST_TOKENS and max(map(last.count, last)) <= MOST_PER_TOKEN and not set(last[:TRAIN]) & set(last[TRAIN:])
     firsts = [session.tokenize(" " + n)[0] for n in names]
     good &= len(set(firsts)) == len(names)
     for pair in pairs:
@@ -107,7 +179,7 @@ def check(session, pairs):
                 print(f"  {side['name']}: {len(set(own))} different texts, named: {named[:3]}")
                 good = False
     longest = max(len(session.tokenize(x)) for n in names for x in all_texts.get(n, [""]))
-    print(f"{len(names)} names, {len(last_three)} endings, longest text {longest} tokens: {'all fine' if good else 'NOT fine'}")
+    print(f"{len(names)} names, {len(set(endings))} endings with {len(set(last))} last tokens, longest text {longest} tokens: {'all fine' if good else 'NOT fine'}")
     return good
 
 
@@ -225,8 +297,10 @@ def summary(gate, rows, texts_read=(), total=20):
         return
     print(f"held out texts point to their own name: {gate['among all']:.0%} among all 20, {gate['over the partner']:.0%} against the partner")
     if texts_read:
-        on_top = np.mean([x for r in texts_read for x in r["goes on with the name"]])
-        print(f"Qwen goes on with the name after {on_top:.0%} of the texts"
+        # " the" opens the Taj Mahal, but also nearly everything else
+        on_top = np.mean([x and w.strip() != "the" for r in texts_read for x, w in zip(r["goes on with the name"], r["next words"])])
+        with_the = np.mean([x for r in texts_read for x in r["goes on with the name"]])
+        print(f"Qwen goes on with the name after {on_top:.0%} of the texts ({with_the:.0%} with \"the\" for the Taj Mahal)"
               + ("" if on_top >= 0.5 else ": the texts bring the topic, not clearly the name"))
     if not gate_passes(gate):
         print("RULE: CANNOT BE JUDGED: the templates do not recognise their names")
@@ -246,14 +320,23 @@ def summary(gate, rows, texts_read=(), total=20):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stage", choices=("questions", "check", "read", "build", "swap", "summary"))
+    parser.add_argument("stage", choices=("questions", "endings", "check", "read", "build", "swap", "summary"))
     parser.add_argument("--n-ctx", type=int, default=128, help="most tokens the model can hold")
+    parser.add_argument("--set", type=int, default=1, choices=(1, 2), help="2: the second set of endings")
     args = parser.parse_args()
+    if args.set == 2:
+        global NAME
+        NAME = SECOND_SET
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    questions, reading, gate, results = (Trials(NAME + x) for x in ("_questions", "_texts", "_gate", ""))
+    questions = Trials(FIRST_SET + "_questions")
+    reading, gate, results = (Trials(NAME + x) for x in ("_texts", "_gate", ""))
     preset = play.MODELS["qwen4"]
-    if args.stage in ("questions", "read", "swap"):
+    if args.stage in ("questions", "endings", "read", "swap"):
         session = GGUFSession(preset["gguf"], n_ctx=args.n_ctx, repack=False)
+    if args.stage == "endings":
+        endings = Trials(FIRST_SET + "_endings")
+        try_endings(session, endings)
+        sys.exit(0 if report_endings(session, endings) else 1)
     if args.stage == "questions":
         ask_questions(session, questions)
         for r in questions.rows:

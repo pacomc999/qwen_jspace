@@ -1,0 +1,76 @@
+{
+ "about": "Finding 53, second set: 40 endings after which a bare name can come next, tried on 5 names that the test itself never uses.",
+ "trial names": [
+  {
+   "name": "Stonehenge",
+   "description": "Druids greet the sun in June between its huge rocks.",
+   "openers": []
+  },
+  {
+   "name": "Timbuktu",
+   "description": "Caravans once brought salt and gold to its old mud mosques.",
+   "openers": []
+  },
+  {
+   "name": "Dubrovnik",
+   "description": "Its white walls above the Adriatic appear in Game of Thrones.",
+   "openers": []
+  },
+  {
+   "name": "Dostoevsky",
+   "description": "He wrote about a student who kills an old pawnbroker.",
+   "openers": [
+    "Fyodor"
+   ]
+  },
+  {
+   "name": "Tchaikovsky",
+   "description": "He wrote the music of Swan Lake and of the Nutcracker.",
+   "openers": [
+    "Pyotr"
+   ]
+  }
+ ],
+ "candidates": [
+  "\nQuestion: Which name is meant?\nAnswer:",
+  "\nThe name we are looking for:",
+  "\nSolution:",
+  "\nThe name is:",
+  "\nKeyword:",
+  "The name is",
+  "The solution is",
+  "The name we are looking for is",
+  "What is meant here is",
+  "It is called",
+  "The subject of this text is called",
+  "What I just described is called",
+  "It is known as",
+  "Everybody knows the name as",
+  "The world knows it as",
+  "This is a description of",
+  "I am thinking of",
+  "It goes by the name of",
+  "The text gives a short portrait of",
+  "\nThe solution =",
+  "\nName =",
+  "This can only mean",
+  "With this I mean",
+  "I would say",
+  "Most people would say",
+  "This refers to",
+  "All of this points to",
+  "This text is only about",
+  "The article is about",
+  "\nMy answer =",
+  "\nName -",
+  "\nAnswer ->",
+  "\nAnswer -",
+  "It must be",
+  "It can only be",
+  "This fits only one name, namely",
+  "I know the name, namely",
+  "The sentence describes",
+  "The text describes",
+  "\nQuestion: Which name is meant? I guess"
+ ]
+}

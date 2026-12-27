@@ -2502,6 +2502,11 @@ def check_name_templates():
             finally:
                 report_tests.ROOT = old_root
     nt.texts = old_texts
+    shares, last, quiz = [1] * 30 + [.8] * 10, [n // 3 for n in range(40)], [n < 20 for n in range(40)]
+    order, _ = nt.choose_endings(shares, last, quiz)
+    assert len(set(order)) == 30 and sum(quiz[n] for n in order) == 15 and set(range(20, 40)) & set(order) and not (
+        {last[n] for n in order[:25]} & {last[n] for n in order[25:]})
+    assert nt.choose_endings([.4] * 40, last, quiz)[0] is None and nt.choose_endings(shares, [n % 7 for n in range(40)], quiz)[0] is None
     assert "RULE: PARTLY" in texts[True] and "templates 20 of 20" in texts[True], texts[True]
     assert "RULE: CANNOT BE JUDGED" in texts[False], texts[False]
     print("ok    name templates: whitening, pairs, gate, swaps, the rule")
