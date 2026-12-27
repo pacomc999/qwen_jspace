@@ -25,7 +25,8 @@ the difference between the two groups counts.
   more than 10.
 WORDINGS, added 27 Dec after the smoke run and before any counted item: Qwen gave 0 of 30 translations as the first word, it
 put them in quotes or made a quiz of the sentence. For translation and analogy the first wording in the list with 20 of 30
-right is taken, else the best one. Only the answers without an edit are looked at.
+right is taken, else the best one (translation in the order 0, 2, 1: the short list form last, as short deep prompts could
+help the result). Under 15 right, or under 5 right "no" in acceptable: a new wording must be written. Only the answers without an edit are looked at.
 Wording: "tasks whose answer must be produced suffer more than tasks whose answer is there".
 
 Every item is saved at once; run again to continue. Nothing is shown before all items are done.
@@ -58,6 +59,8 @@ VERSIONS, NAME, MOST_PER_KIND = ("light", "strong", "twin"), "small_tasks_qwen4"
 PARTS = {"translation": r'The (\w+) word "(\w+)" means in English', "analogy": r"(\w+) is to (\w+) as (\w+) is to"}
 WORDINGS = {"translation": ('The {0} word "{1}" means in English', "{0}: {1}\nEnglish:", "The {0} word {1} translates into English as"),
             "analogy": ("{0} is to {1} as {2} is to", "Analogy: {0} is to {1} as {2} is to", "{0} : {1} = {2} :")}
+
+ORDER = {"translation": (0, 2, 1), "analogy": (0, 1, 2)}
 
 
 # ---- Items ----
@@ -124,13 +127,18 @@ def try_wordings(session, trials, tasks):
                 prompt = wording.format(*re.match(PARTS[task], item["prompt"]).groups()) if wording else item["prompt"]
                 wrong, _, run, _, _ = why_not(session, {**item, "prompt": prompt, "kind": None})
                 trials.add({"id": name, "task": task, "wording": w, "right": wrong is None, "answer": item["answer"], "text": run.text})
+    report_wordings(trials.rows, tasks)
+
+
+def report_wordings(rows, tasks):
     for task in tasks:
-        rights = [sum(r["right"] for r in trials.rows if r["task"] == task and r["wording"] == w) for w in range(len(WORDINGS.get(task, (None,))))]
+        rights = [sum(r["right"] for r in rows if r["task"] == task and r["wording"] == w) for w in range(len(WORDINGS.get(task, (None,))))]
         if task in WORDINGS:
-            enough = [w for w, n in enumerate(rights) if n >= WANTED]
+            enough = [w for w in ORDER[task] if rights[w] >= WANTED]
             print(f"{task}: right {rights} of 30, wording {enough[0] if enough else int(np.argmax(rights))} is taken")
         elif task != "two step fact":
-            print(f"{task}: right {rights[0]} of 30")
+            by_answer = {a: sum(r["right"] for r in rows if r["task"] == task and r["answer"] == a) for a in ("yes", "no", "positive", "negative")}
+            print(f"{task}: right {rights[0]} of 30" + "".join(f", {a} {n}" for a, n in by_answer.items() if n))
 
 
 def run_all(session, lens, trials, tasks, smoke=False):
