@@ -13,7 +13,7 @@ add new finds there, with what they mean for us.
   `eval_lens.py` tests a lens with no reference: settling between snapshots and readout on held-out
   prompts 900+ against the logit lens.
   `run_evals.py`: Anthropic's 6 evaluation sets plus the tests of jlens-replication (probing,
-  truncation, ablation). `fit_lens.py --shuffle-tokens` fits the scrambled-text
+  truncation, ablation). `prompt_end_check.py` (laptop, Qwen 4) repeats the probing at two places of the prompt and with a second lens. `swaps_other_lens.py` repeats two-step swaps with Konoe's lens. `length_test.py` (laptop) shows why ours is weaker: fit with 128 tokens, not 64. `fit_lens.py --shuffle-tokens` fits the scrambled-text
   control lens (32 prompts, compare with the real n32 snapshot).
   `swap_eval.py` (two-step questions) and `report_tests.py` ("think of a sport", injected thoughts)
   test swaps on the laptop, `--model 4b` or `qwen4`; they save every trial and continue when rerun.

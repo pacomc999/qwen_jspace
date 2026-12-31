@@ -9,32 +9,42 @@ layer of its processing, a kind of working memory you can read and edit. Anthrop
 in Claude in July 2026 with a new tool, the **Jacobian lens (J-lens)**, and published the code.
 
 Lenses already exist for many open models, including small Qwen 3.5 models, so we can play
-with J-space on the laptop today. **No lens exists yet for Qwen 4** (Qwen4-35B-A3B, released
-4 December 2026). Fitting one is this project's main goal, and it runs as batch jobs on
-a CPU cluster.
+with J-space on the laptop today. This project's main goal was to fit one for **Qwen 4**
+(Qwen4-35B-A3B, released 4 December 2026), as batch jobs on a CPU cluster.
+
+*Correction, 31 December: we called ours the first Qwen 4 lens. It is not.
+[KonoeIntelligence](https://huggingface.co/KonoeIntelligence/jlens) published one on 9 December, three days
+before ours was finished: 668 English prompts (and a Japanese one, 661), with the same four stream shape.*
 
 Qwen 4 has an unusual inside: it carries **four parallel residual streams**
 ("hyper-connections"). Anthropic's code assumes one, so we adapted the maths to a
-rectangular Jacobian (section 4). Other people's work, and what it means for us, is in
+rectangular Jacobian (section 4), as others had done before us for similar models. Other people's work, and what it means for us, is in
 `docs/related_work.md`.
 
-Status on 27 December 2026:
+*Also found on 31 December: with Konoe's lens, two-step swaps work better than with ours (38% against 26% on the same 86
+questions, section 6.8). So some of our weaker results come from our lens, not from Qwen 4.*
+
+Status on 31 December 2026:
 
 | Status | Item |
 |---|---|
 | done | laptop: J-lens reads, steers and swaps Qwen3.5-4B (llama.cpp, `laptop/README.md`) |
 | done | corpus of 1000 WikiText prompts, same source as the published lenses |
 | done | tests: our fit equals Anthropic's; tiny random Qwen 4 passes; memory fix bit-identical; eval scripts match Anthropic's `apply` and the replication's code |
-| done | **the first Qwen 4 lens**: 100 prompts of 64 tokens, finished 12 December 23:59 (section 6.1) |
+| done | **our Qwen 4 lens**: 100 prompts of 64 tokens, finished 12 December 23:59 (section 6.1) |
 | done | pipeline check: our Qwen3.5-0.8B lens agrees with the published one, 86.5% same top word (section 6.1) |
-| done | the lens has settled; more prompts would not change the readouts (section 6.2) |
+| done | the lens has settled for reading the next word; more prompts would not change that (section 6.2). Typos are an exception (section 6.4) |
 | done | it reads the model's next word in the middle layers 4 times better than the logit lens (section 6.3) |
 | done | scrambled-text control: the real lens beats it on 5 of 6 of Anthropic's evaluation sets, where the replication's lenses lost on all 6 (section 6.4) |
 | done | **Qwen 4 on the laptop**: the playground reads and steers Qwen 4 (4-bit GGUF, 35 GB) with our lens (`laptop/README.md`) |
 | done | swaps on Qwen 4 work part of the time, at double strength only (section 6.5) |
 | done | can it report its J-space? "Think of a sport" yes, injected thoughts no (section 6.6) |
 | done | replication of the paper on Qwen 4, all 56 findings sorted: 5 replicated, 17 partly, 12 failed, 3 could not be judged, 19 not possible here (section 6.7) |
-| next | a fairer count of active words for four streams; why the scrambled lens wins on typo |
+| done | literature review and fact check, 31 December: our lens is not the first; it agrees with Konoe's on 4 of 5 sets, not on typo; a space at the end of prompts lifts two sets (section 6.4) |
+| done | the same swaps with Konoe's lens: 38% new answers against 26% (section 6.8) |
+| done | why our lens is weaker: prompts of 64 tokens are too short, 128 is better at the same cost (section 6.16) |
+| running | **lens v2**: the same model and texts, 50 prompts of 128 tokens instead of 100 of 64 (v1). Started 31 December (section 6.16) |
+| next | repeat the failed and partly replicated swap tests with Konoe's lens; a fairer count of active words for four streams |
 
 ---
 
@@ -142,7 +152,7 @@ v_{l,t} = J_lᵀ · u_t        (u_t = row of W_U for word t)
 
 It is the direction in layer `l` that, after translation, points at word `t`. The
 **J-space** is then the set of activations that can be written as a *sparse, non-negative*
-mix of a few of these vectors (the paper uses at most about 25):
+mix of a few of these vectors (the paper finds about 25):
 
 ```
 h_l ≈ Σ c_t · v_{l,t},   c_t ≥ 0,   at most ~25 nonzero
@@ -152,13 +162,14 @@ The paper finds the mix with *gradient pursuit*, a greedy sparse-coding method. 
 (Claude Sonnet 4.5):
 - The workspace lives in the **middle of the network**, roughly layers 38 to 92 on a 0 to 100
   scale. Early layers are noisy; final layers only show the next token.
-- It holds **about 25 items** at most, and explains **at most about 10%** of the activation
-  variance beyond a random baseline. It is a small, special part of the residual stream.
+- It holds **about 25 items** (the median; it varies with the text), and explains **at most about 10%**
+  of the activation variance beyond a random baseline. It is a small, special part of the residual stream.
+  In a list of unrelated words, only about 6 are held.
 - Removing J-space content keeps the model fluent, but **multi-step reasoning drops to near
-  zero**. That is why it is called a workspace: thinking happens there, talking does not
-  need it.
-- Anthropic's word for it: a **flashlight, not an overhead lamp**. Not seeing something in
-  the J-lens does not mean it is absent.
+  zero** when it is removed over the widest range of layers. That is why it is called a workspace:
+  thinking happens there, talking does not need it.
+- In the words of MIT Technology Review, the lens is a **flashlight rather than an overhead lamp**. Not
+  seeing something in the J-lens does not mean it is absent.
 
 ### 2.5 Playing with it: interventions
 
@@ -166,7 +177,7 @@ The fun starts when you **write** to the J-space instead of only reading it.
 
 | Intervention | Formula | Paper example |
 |---|---|---|
-| **Steer** | `h ← h + α · v_t` | inject "lightning": the model starts talking about lightning |
+| **Steer** | `h ← h + α · v_t` | inject "lightning" while it reads the question: asked for its injected thought, the model says lightning, and not earlier |
 | **Swap** | `c = V⁺h`, `h ← h + V(σ(c) − c)` with `V = [v_s, v_t]` | "spider" → "ant": legs answer changes from 8 to 6 |
 | **Ablate** | remove the top J-space components | reasoning collapses, fluency stays |
 
@@ -174,8 +185,9 @@ In the swap, `V⁺` is the pseudoinverse and `σ` exchanges the two coefficients
 "spider" and "ant" amounts trade places and everything else in `h` stays.
 
 Reported success rates: two-hop swaps (like spider → ant → 6 legs) work in 54 to 70% of
-cases; France → China changes capital, language, continent and currency answers in 76 of 192
-cases, 101 of 192 when the swap is doubled. Number words swap poorly, and only concepts that
+cases. One swap across many questions (France → China changes capital, language, continent and
+currency) works in 76 of 192 cases, 101 of 192 when the swap is doubled. Those 192 cover countries, months, animals
+and number words: countries alone reach 42 of 48, number words 0 of 48. Only concepts that
 are a **single token** can be used.
 
 ### 2.6 J-space and abliteration
@@ -199,18 +211,19 @@ J-lenses for many models. For Qwen:
 | Qwen3.5-0.8B, 2B, 4B, 9B-Base, 27B | yes | same hybrid attention as Qwen 4, no hyper-connections |
 | Qwen3.6-27B | yes | fitted by Anthropic's interpretability team |
 | Qwen3 1.7B to 32B, Qwen2.5 | yes | older architecture |
-| **any 35B-A3B mixture-of-experts Qwen** | **no** | |
-| **Qwen 4** | **no** | our target |
+| Qwen3.6-35B-A3B (mixture of experts) | yes, elsewhere | [stanleytheli](https://huggingface.co/stanleytheli/qwen3.6-35B-A3B-jlens), July 2026, 1000 prompts |
+| Qwen3.8-Flash-Next (mixture of experts, 4 streams) | yes, elsewhere | [maxamp](https://huggingface.co/maxamp/Qwen3.8-Flash-Next-NVFP4-jacobian-lens) and [YichengXia](https://huggingface.co/YichengXia/qwen3.8-flash-next-jlens), November 2026 |
+| **Qwen 4** | yes, elsewhere | [KonoeIntelligence](https://huggingface.co/KonoeIntelligence/jlens), 9 December 2026; ours, 12 December |
 
-They were fitted on an NVIDIA B200 GPU with 1000 WikiText-103 prompts of 128 tokens. The
-0.8B lens took about 1.5 seconds per prompt there.
+(Corrected on 31 December: this table used to say "no" for the last two kinds.) Neuronpedia's own lenses use up to
+1000 WikiText-103 prompts of 128 tokens and stop when the lens no longer changes, often after 300 to 850.
 
 ### Other people's work
 
 Replications, critiques, lenses for MoE and multi-stream models, less noisy lenses (J++) and
 experiments we can copy are collected in **`docs/related_work.md`**, with what each means for
-us. In short: a DeepSeek-V4-Flash lens exists but averages its 4 streams (no per-stream
-analysis); 100 prompts is plenty; plain J-lenses are noisy, most on MoE models; and readouts
+us. In short: several lenses for 4-stream models exist, some with all streams kept apart;
+100 prompts is enough for most readouts; plain J-lenses are noisy, most on MoE models; and readouts
 need controls (shuffled text, logit lens) before we trust them.
 
 ---
@@ -223,11 +236,11 @@ From the model config and the transformers source (`modeling_qwen4_moe.py`):
 
 | Part | Value | Meaning for us |
 |---|---|---|
-| layers | 40 | 3 linear-attention (Gated DeltaNet) + 1 full-attention, repeated 10× |
+| layers | 40 | 3 linear-attention (Gated DeltaNet) + 1 sparse-attention, repeated 10×. The sparse kind looks at up to 2048 earlier tokens, so on our short texts it sees everything |
 | width | 2048 | size of the output vector |
-| experts | 256, 8 active per token | only ~3B of 35B weights work per token |
-| **hyper-connections** | `hc_count = 4` | each layer carries **4 × 2048 = 8192** numbers per token |
-| PLE n-gram tables | 20.5B weights, fed in at the second layer | huge lookup tables (hashed 3-grams); only rows for the input are read |
+| experts | 256, 8 active per token plus 1 shared | only ~3B of 35B weights work per token |
+| **hyper-connections** (Qwen's name: Gated Residual) | `hc_count = 4` | each layer carries **4 × 2048 = 8192** numbers per token |
+| PLE n-gram tables | 20.5B weights, fed in at the second layer | huge lookup tables (hashed pairs and triples of tokens); only rows for the input are read |
 | total weights | 56.8B (113 GB in bfloat16) | the full model fits our 128 GiB only just |
 
 ### 4.2 The problem
@@ -237,7 +250,10 @@ Anthropic's code assumes every layer outputs a vector of the same width `d`, so 
 only at the end a **mixer** (`hyper_connection_mixer`) normalises and combines them into one
 2048-wide vector, which goes straight into the output layer.
 
-### 4.3 The fix (our contribution)
+### 4.3 The fix
+
+We worked this out ourselves, but were not the first: Song, Feng and Zheng did the same for DeepSeek-V4-Flash in
+August 2026 (4096 × 16384), and three others did it for Qwen models before our lens was ready (section 3).
 
 We treat the mixer as the final "layer" and let the Jacobians be **rectangular**:
 
@@ -266,9 +282,8 @@ J_lens_l(h) = softmax( W_U · J_l · h )   (no extra norm: the mixer already nor
 The tiny test needs Python 3.11, because transformers' development version does.
 
 A J-lens vector for Qwen 4 is now 8192-wide: it says how much of word *t* sits in **each of
-the four streams**. That leads to a question we have not seen asked anywhere (a DeepSeek-V4
-lens exists, see `related_work.md`, but it averages the streams): *do the four streams carry
-different parts of the workspace?*
+the four streams**. That leads to a question we have not found answered elsewhere, although others have lenses that
+could: *do the four streams carry different parts of the workspace?* Our first look is in section 6.10.
 
 ### 4.4 Running on a CPU
 
@@ -385,7 +400,7 @@ Rough guesses for the cluster, to be replaced by job 1 and 2 measurements:
 ### 6.1 The fit, and a check of the pipeline
 
 - **Qwen 4 lens:** 100 WikiText prompts of 64 tokens, 256 backward passes each, run as a chain
-  of 14 jobs of 4 h. Finished 12 December 23:59. One prompt took 16 to 59 min depending on
+  of 14 jobs of 4 h. Finished 12 December 23:59. One prompt took 15 to 73 min depending on
   the node; peak memory 100 to 110 GB of 128.
 - **Pipeline check:** we fitted Qwen3.5-0.8B with our code (100 prompts) and compared it
   with the published lens. The Jacobians differ by 17% in the first layers and 2% in the last.
@@ -396,7 +411,7 @@ Rough guesses for the cluster, to be replaced by job 1 and 2 measurements:
 
 We saved the lens after 32, 70 and 100 prompts and measured how much the Jacobians moved:
 
-| Step | Change of J (average over layers) |
+| Step | Change of J (median over layers) |
 |---|---|
 | 32 to 70 prompts | 16.7% |
 | 70 to 100 prompts | 8.4% |
@@ -405,7 +420,9 @@ We saved the lens after 32, 70 and 100 prompts and measured how much the Jacobia
 If the remaining change is only the luck of which prompts were drawn, the first step should be
 1.99 times the second. It is 1.97. So the lens has no systematic drift left, only noise that
 shrinks slowly (halving it needs 4 times the prompts). The readouts below barely change between
-32 and 100 prompts, so **fitting more prompts is not worth it.**
+32 and 100 prompts, so **fitting more prompts is not worth it** for reading the next word. One warning, found on
+31 December: on Anthropic's typo set another lens, from 668 prompts, reads much better than ours (section 6.4), and
+its swaps work better (section 6.8). The likely reason is that our prompts were too short, not too few (section 6.16).
 
 ### 6.3 Does it read the model? (held-out prompts)
 
@@ -425,7 +442,8 @@ mix the 4 streams with the model's own mixer, then decode).
   linear. That the J-lens is for the middle, not the end, matches Anthropic.
 - One difference: Anthropic reports the J-lens as the *worse* predictor of the next word through most of the
   network. Ours is better up to the last third. We compared top words, not KL, their main measure.
-- The 32, 70 and 100 prompt lenses score within 0.4 points of each other.
+  Their lens also aims at the layer before the last one, ours at the very end, so it may learn more about the next word.
+- The 32, 70 and 100 prompt lenses score within 0.4 points of each other (top-1).
 - Fact prompts: "Paris" appears from layer 32; "euros" at 32 to 36; "Celsius" and "masculine" at 32.
 
 ### 6.4 The replication's tests: real lens vs scrambled lens (`run_evals.py`)
@@ -449,13 +467,13 @@ MRR is the average of 1 / rank (1.0 means always first).
 | poetry (98) | 0.25 | **0.28** | 0.28 | 0.25 |
 | order-ops (55) | 0.27 | 0.47 | **0.49** | 0.33 |
 | association (102) | 0.03 | 0.08 | **0.08** | 0.07 |
-| typo (96) | 0.60 | 0.34 | 0.34 | **0.89** |
+| typo (96) | 0.59 | 0.31 | 0.34 | **0.89** |
 
 - The real lens beats the scrambled one on **5 of 6 sets**, clearly so on order-ops and
   multilingual. pass@1 and pass@10 tell the same story (pass@1 ties on association).
-- Typo goes the other way, strongly: even the logit lens beats the real lens. Our guess (not
-  tested yet): the typo answer is close to the word already in the text, which is exactly what a
-  scrambled lens learns, while the real lens looks ahead to the next words.
+- Typo goes the other way, strongly: even the logit lens beats the real lens. The replication's scrambled
+  lens wins there too. In the paper the J-lens beats the logit lens on all six sets, typo included.
+  A large part of this comes from our fit, see "a second Qwen 4 lens" below.
 - Multihop skipped 9 of 93 items, whose answers are more than one token.
 
 **Truncation:** the replication's three probes. Cut the prompt just before the clue: a lens that
@@ -493,6 +511,47 @@ sets, but not cleanly: typo, spider and the multihop ablation favour the scrambl
 one scrambled lens with one shuffle; his models and prompt counts differ from ours (he used 25
 prompts); 32 to 107 items per set.
 
+**Checked on 31 December: a space at the end of the prompt** (`prompt_end_check.py`, laptop, 4-bit model).
+Many of Anthropic's prompts end in a space: all 55 of order-ops, 74 of the 84 multihop items we score, 19 of
+107 multilingual, none of typo and association. A space at the end is unusual input for a model, and the tests above
+read right at it. So we also read at the word before the space. MRR, best layer of 0 to 38:
+
+| Set | Logit lens, at the space | Ours, at the space | Logit lens, word before | Ours, word before |
+|---|---|---|---|---|
+| order-ops | 0.27 | 0.52 | 0.21 | 0.28 |
+| multihop | 0.28 | 0.37 | 0.19 | 0.24 |
+| multilingual | 0.28 | 0.33 | 0.28 | 0.33 |
+
+The place matters for order-ops and multihop: both lenses find less at the word before, and our lead on order-ops
+shrinks from 0.24 to 0.07. The J-lens stays ahead on all three. On multihop that lead is no longer
+certain (90% interval 0.00 to 0.09). We compared two places in the same prompt; we did not run the prompts with the space removed,
+and the scrambled lens was not part of this check.
+
+**Checked on 31 December: a second Qwen 4 lens.** Konoe's English lens has the same shape, the same target and the
+same source of text (WikiText-103), but 668 prompts instead of 100. The prompt length is not stated. Some prompts may
+be in both, so this is a check of our fit, not of a different kind of text.
+
+- The matrices agree well from the middle on: cosine 0.69 at layer 0, 0.93 at layer 15, 0.96 or more from layer 19.
+- On four of five sets they read equally well (word before the space where there is one):
+
+| Set | Logit lens | Ours, 100 | Konoe's, 668 |
+|---|---|---|---|
+| order-ops | 0.21 | 0.28 | 0.28 |
+| multihop | 0.19 | 0.24 | 0.24 |
+| multilingual | 0.28 | 0.33 | 0.33 |
+| association | 0.03 | 0.08 | 0.08 |
+| typo | **0.59** | 0.35 | 0.53 |
+
+- **Typo is different:** Konoe's lens does much better than ours (difference 0.18, 90% interval 0.13 to 0.23). So
+  a good part of our bad typo score comes from our fit, not from Qwen 4. The logit lens still leads over all layers;
+  in layers 15 to 36 Konoe's is about level with it (0.51 against 0.48; ours 0.35). Our own score
+  rose only from 0.31 to 0.34 between 32 and 100 prompts, so the number is hardly the reason. Their length (64 tokens) most likely is, see 6.16.
+  Swaps work better with Konoe's lens too, see 6.8.
+- This limits section 6.2: more prompts did not change the next-word readout, but another fit does change typo.
+- Konoe's **Japanese** lens (661 prompts) is quite different from ours: cosine 0.62 at layer 15, 0.83 at layer 36. On these
+  mostly English prompts it reads typo (0.10), multilingual (0.19) and multihop (0.15) worse than the logit lens,
+  order-ops (0.23) and association (0.04) slightly better. So the text a lens is fitted on matters a lot.
+
 ### 6.5 Swapping the hidden word in two-step questions (`swap_eval.py`)
 
 "The capital of the country where Lyon is located is": the model must think "France", which is never
@@ -521,8 +580,9 @@ New answer given (normal strength / double strength):
   only the arrival of the new one counts.
 - With the paper's range at double strength, 5 of Qwen 4's failures named the new word itself (for example
   Canada or Newton). Our guess: its directions partly mean "say this word".
-- Difference from Anthropic's test: their 54 to 70% use linear probes. With lens directions, as we do, they
-  report 60% on these 90 questions. That is the fair comparison.
+- Anthropic reports 54 to 70% on 50 other questions, and 60% on the 90 questions that ours come from. Both use lens
+  directions, as we do. The 60% is the fair comparison. (Corrected on 31 December: we wrote that the 54 to 70% came
+  from linear probes.)
 - **Open doubt:** the direction "Italy minus France" already points partly at "Italian minus French" (cosine
   0.89). Part of the effect may be a direct push on the answer instead of reasoning with the new word.
   Tested later, see section 6.8.
@@ -591,27 +651,30 @@ Normal strength is a plain trade of the two words. Double strength pushes twice 
 | could not be judged (Qwen 4 cannot do the task well enough, or our tool failed its own check) | 3 |
 | not possible here (other models, training, or tools we do not have) | 19 |
 
+All of these used our own lens. With Konoe's lens two-step swaps work better (6.8), so other swap results in this list could
+improve as well. We have not repeated them, and the verdicts below are unchanged.
+
 The 37 findings we tested. Several are smaller versions of the paper's test; "partly" is the most those can give:
 
 | Finding | Result | In short |
 |---|---|---|
 | Swapping the chosen item changes the report | replicated | new word in the top 5 in 16 of 18 swaps at normal strength, 18 of 18 at double (6.6) |
 | Other languages pass through English words that can be swapped | replicated | at double strength; not shown that English is special (6.9) |
-| Few prompts are enough to fit a lens | replicated | 32, 70 and 100 prompts score the same (6.3); fewer not tested |
+| Few prompts are enough to fit a lens | replicated | 32, 70 and 100 prompts score the same (6.3); fewer not tested; but a lens from 668 prompts does better on typo and swaps (6.4, 6.8) |
 | Asking for a hidden property loads its name while reading | replicated | the name stands at 11 instead of 9 of 31 passage words; not shown that only the right name is loaded (6.11) |
 | The J part of a hidden middle step carries its effect | replicated | 64% new answers, the rest 0 to 5%; equal push, first token of the answer only (6.12) |
 | The lens shows the chosen item before it is said | partly | in the top 3 in 12 of 12 categories; order of the list not measured |
 | Told to think about X, X enters the lens | partly | clear for categories, not for sums (6.11) |
 | "Ignore X" lowers X, a mention primes it | partly | both seen; "ignore" is not shown to stay above zero (6.11) |
 | Hidden middle steps show in the lens | partly | better than the logit lens, close to the scrambled lens (6.4) |
-| Swapping the middle step changes the answer | partly | 28% of our own questions, against 60% in the paper (6.8) |
+| Swapping the middle step changes the answer | partly | 28% of our own questions, against 54 to 70% in the paper; Konoe's lens does better (6.8) |
 | One swapped vector works in many kinds of question | partly | countries 59%, all kinds 21% (6.8) |
 | Removing the J-space breaks two-step answers, not plain text | partly | true by our rule, but the reason is not shown (6.10) |
 | A few unrelated words are held, a category loads as a whole | partly | about 2 words above control, not 6 (6.11) |
 | A new category pushes out the old one | partly | the category changes; no stock of words seen (6.11) |
 | Two concepts share the space, a concept and a sum do not | partly | both pairs weaken each other, the sum more (6.11) |
 | J-lens reads middle steps better than the logit lens | partly | on 5 of 6 sets (6.4) |
-| J directions are more causal than logit directions | partly | stronger by about 11%, but no more changed answers (6.8) |
+| J directions are more causal than logit directions | partly | stronger by about 12%, but no more changed answers (6.8) |
 | The J part of a concept carries the report, the rest does not | partly | moves the answer more than the rest, but into the top 5 in only 22%, paper 59% (6.12) |
 | How strongly a word is loaded predicts whether its swap works | partly | over the paper's 16 words, where the kind of word explains it too; not shown on new questions (6.12) |
 | The middle step acts earlier than the answer | partly | 4% of the depth apart, paper about 17%; from the last layers only (6.13) |
@@ -641,13 +704,28 @@ wrong about Claude.
 **A larger set of our own questions** (`two_step_swaps.py`, 258 questions of 22 kinds, double strength, layers 15 to 36).
 Every question gets two different swaps, so we can ask whether the model moves to the *right* new answer.
 
-- The new answer is given in 28% and 26% of the questions. Both controls: 0%. The paper reports 60%.
+- The new answer is given in 28% and 26% of the questions. Both controls: 0%. The paper reports 54 to 70%.
 - The push towards the right answer is larger than towards the other swap's answer in all 19 kinds that have 5 or
   more questions (mean +5.59 in log-probability, 90% interval 5.20 to 5.96).
 - Without the answer part, 48% of that push is left. This differs a lot by kind: calling codes keep all of it, capitals 17%,
   languages 6%.
 - So the open doubt in 6.5 is partly right. Much of the effect is a direct push on the answer, most of all for
   questions like Lyon and France, but not all of it.
+
+**The same swaps with another lens** (`swaps_other_lens.py`, 31 December). We repeated 86 of the 258 questions with
+Konoe's English lens (6.4): same words, same layers, same strength. First 43 questions, then 43 fresh ones to confirm.
+
+| New answer given | Ours | Konoe's | p |
+|---|---|---|---|
+| first 43 questions | 24% | 40% | 0.005 |
+| 43 fresh questions | 27% | 36% | 0.017 |
+| all 86 | 26% | 38% | 0.0001 |
+| all 86, without the answer part | 11% | 20% | 0.0007 |
+
+- Konoe's lens does better on 16 questions and worse on none. Its edits are not larger (0.96 of ours), and the shuffled
+  controls stay at 0%.
+- Without the answer part, 57% of its push is left, against 47% with ours on these questions.
+- So part of the gap to the paper comes from our lens. A gap remains: 38% against 54 to 70%, on different questions.
 
 **Only the asked fact** (`asked_or_not.py`, 41 questions). Does the new word bring all its facts along? The asked
 fact moves by +8.34, the same fact when another one is asked by +3.62, and when nothing is asked by +2.67. Without the
@@ -658,7 +736,7 @@ swap, about three quarters (2.67 of 3.62) also appears with no question at all.
 animals and numbers 0%. Without the answer part only 4 of 116 work, so this is mostly a direct push on the answer.
 
 **J-lens against logit lens directions** (`logit_large_set.py`, 122 questions, equal length): the J direction pushes
-about 11% harder (90% interval 8 to 14%). It does not change more answers (22% against 24%).
+about 12% harder (90% interval 9 to 16%). It does not change more answers (22% against 24%).
 
 **Which layers?** No window of 8 layers was shown to be better than the paper's range (`swap_layer_scan.py`, 21 questions).
 
@@ -704,8 +782,8 @@ Qwen 4 with the two curves we measured (how peaked the readout is, and how long 
 24 a word does stay slightly longer, confirmed on 12 new texts, but the effect is small (about 3% against 1%) and mostly
 the next word. This does not show that Qwen 4 has no workspace.
 
-**How many words at once?** (`active_words.py`) The paper finds about 25. We find 1 to 2 against random directions. Not
-replicated with this measure, which does not suit a model with four streams: from layer 25 on, one stream holds 83 to
+**How many words at once?** (`active_words.py`) The paper finds about 25. We find 1 to 3 against random directions in layers 15 to 35. Not
+replicated with this measure, which does not suit a model with four streams: in layers 25 to 35, one stream holds 83 to
 89% of the state and the lens gives it almost no weight. Only 4 to 6% of the state lies where the lens can see. So
 this does not mean that few words are active.
 
@@ -849,6 +927,48 @@ version is friendly throughout, so threat may simply follow the tense tone. We c
   texts Qwen goes on with the name in only 5% (2% if "the" for the Taj Mahal is not counted), so its state is probably not that of a model about to say the name. Other endings did not solve
   this: in a trial with 5 other names it was 21% for the best 30 of 40 endings (we asked for 50%).
 
+### 6.16 Why Konoe's lens is better: our prompts were too short (`length_test.py`)
+
+**Why we used 64 tokens:** only to save time. The fit ran on CPUs and cost about 14 minutes or more per prompt of 64 tokens. We
+followed the advice that about 100 prompts are enough, but that advice is for prompts of 128 tokens. We compared 32,
+70 and 100 prompts, never two lengths, so our "settled" test (6.2) could not see the problem.
+
+**It is not luck with the prompts.** Prompt noise alone predicts a distance of about 14% between the two lenses
+(median over the layers). We measure about 27%.
+
+**Test on Qwen3.5-0.8B** (31 December). Same 15 texts, cut at 64 or at 128 tokens. We fit only the directions of the 95
+typo words, and ask at which place the right word stands among them (mean of 1 / rank, layers 9 to 21). Rule fixed
+before: length is a supported cause if 128 tokens is closer to the published lens and reads the typo words better.
+
+| Lens | Score | Likeness to the published lens (cosine) |
+|---|---|---|
+| logit lens | 0.33 | |
+| 64 tokens, 15 prompts | 0.61 | 0.982 |
+| 128 tokens, 15 prompts | **0.67** | 0.994 |
+| published | 0.68 | 1 |
+
+- 128 tokens is better on 60 of 96 typo prompts and worse on 7 (p < 0.001). The rule is met.
+- **Longer beats more:** 7 prompts of 128 tokens (0.66) beat 14 of 64 (0.60) for the same computing time.
+- Short prompts stop improving early: 7 and 14 of them score the same. On Qwen 4 we saw much the same: typo rose only
+  from 0.31 to 0.34 between 32 and 100 prompts.
+- The authors of J++ find the same on Qwen3.6-27B: for the same total, longer sequences give a better lens, and short ones level
+  off ([Figure 19](https://www.lesswrong.com/posts/nc9dHfcB22JdMzGbr/j-lens-jacobian-filtering-enables-more-faithful-workspace-lenses)).
+
+**A likely reason:** the lens sums the effect of a word on all later words. With 64 tokens a position has 23 later words
+on average, with 128 it has 55. Short prompts give more weight to the next few words, long ones more to
+what stays relevant.
+
+**Limits:** Konoe does not state the prompt length; 128 is the default of Anthropic's code, which the lens page refers to. The test
+is on a small model and on typo words only. We have not shown that length also explains the better swaps (6.8).
+**Lens v2** (running since 31 December): Qwen 4 again, with the first 50 of the same texts at 128 tokens. v1 is the lens
+with 100 prompts of 64 tokens. Both use 6400 tokens, so a difference comes from the length, not from more data.
+
+Rule, fixed before v2 exists. v2 is compared with v1 on the same questions, paired:
+- **reads better** if the typo score is higher (p < 0.05) and none of the other four sets of 6.4 is clearly lower (p < 0.05);
+- **swaps better** if it gives more new answers on the 86 two-step questions of 6.8 (p < 0.05).
+
+Both: "longer prompts give a better lens on Qwen 4". One: we say which. None: we say that too.
+
 ---
 
 ## 7. Glossary
@@ -881,7 +1001,7 @@ The full literature list, with what each source means for us, is in `docs/relate
 - [anthropics/jacobian-lens](https://github.com/anthropics/jacobian-lens) (code, Apache 2.0)
 - [J-Space: Yet Another LLM Mind Reader?](https://huggingface.co/blog/dlouapre/j-space) (Hugging Face blog)
 - [neuronpedia/jacobian-lens](https://huggingface.co/neuronpedia/jacobian-lens) (published lenses)
-- [amaljithkuttamath/jlens-replication](https://github.com/amaljithkuttamath/jlens-replication) (independent replication, Apache 2.0, mostly negative results)
+- [amaljithkuttamath/jlens-replication](https://github.com/amaljithkuttamath/jlens-replication) (independent replication, Apache 2.0 according to its README, mostly negative results)
 - [MIT Technology Review article](https://www.technologyreview.com/2026/07/09/1140293/anthropic-found-a-hidden-space-where-claude-puzzles-over-concepts/)
 - [qwen3.5-9b-jspace-abliterated](https://featherless.ai/models/jwest33/qwen3.5-9b-jspace-abliterated) (third-party, unverified)
 - [Qwen/Qwen4-35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) and transformers `models/qwen4_moe`

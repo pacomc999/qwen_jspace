@@ -184,7 +184,7 @@ following layers read the edited board as if it had always been like that.
 |---|---|---|
 | Layers | 32 | 40 |
 | Board size | 2560 | 2048, but **4 boards side by side** ("hyper-connections"), mixed at the end |
-| MLP | one per layer | **256 small MLPs ("experts") per layer, a router picks 8 per token** (so only 3 B of 35 B parameters work per token) |
+| MLP | one per layer | **256 small MLPs ("experts") per layer, a router picks 8 per token**, plus one shared by all (so only 3 B of 35 B parameters work per token) |
 | Extra | | huge n-gram tables (20 B parameters) looked up from the last few tokens |
 
 ## Glossary

@@ -12,8 +12,9 @@ higher --limit to continue. --summary only prints the totals.
 
 Counted only if the model answers correctly without a swap, and both words are one token.
 Control: the same swap towards an unrelated word must NOT give the swap answer.
-Differences from Anthropic's test: J-lens directions (they used linear probes here), and we
-read up to 4 new tokens, because Qwen writes numbers digit by digit after a space.
+Anthropic used these questions to compare parts of linear probes; with plain J-lens directions, as
+here, they report 60%. Difference: we read up to 4 new tokens, because Qwen writes numbers digit by
+digit after a space.
 """
 
 import argparse

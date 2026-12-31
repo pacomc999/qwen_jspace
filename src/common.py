@@ -31,7 +31,7 @@ MODELS = {
         "hf_name": "Qwen/Qwen3.5-4B",
         "lens_file": "qwen3.5-4b/jlens/Salesforce-wikitext/Qwen3.5-4B_jacobian_lens.pt",
     },
-    # No published lens exists for Qwen 4: fitting one is this project.
+    # Qwen 4 uses our own lens (another one: huggingface.co/KonoeIntelligence/jlens).
     "qwen4-35b-a3b": {
         "hf_name": "Qwen/Qwen4-35B-A3B",
         "lens_file": None,

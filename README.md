@@ -58,8 +58,10 @@ python src/read_workspace.py qwen4-35b-a3b "Fact: A spider has a number of legs 
 **How good is it?** On text it never saw, in the middle layers (13 to 25), its top word is the
 model's next word 8.4% of the time, against 2.1% for the plain logit lens. In the last layers the
 logit lens is better. It beats a control lens fitted on scrambled text on 5 of 6 test sets, and
-loses clearly on the sixth (typos). Swapping concepts works part of the time on Qwen 4, and only at
-double strength: 4 of 15 two-step questions, and 14 of 18 "think of a sport" style swaps. The small
+loses clearly on the sixth (typos), where [another Qwen 4 lens](https://huggingface.co/KonoeIntelligence/jlens),
+published three days before ours, does better. Two-step swaps also work better with that lens (38% against 26% of 86
+questions), so use it if you want the strongest edits. Swapping concepts works part of the time on Qwen 4, and only at
+double strength: at best 5 of 15 two-step questions, and 14 of 18 "think of a sport" style swaps. The small
 Qwen3.5-4B does better. Details: [docs/report.md](docs/report.md), section 6.
 
 **Does Anthropic's paper replicate on Qwen 4?** Of 56 findings: 5 replicated, 17 partly, 12 failed, 3 could
@@ -104,6 +106,9 @@ Start here: `docs/model_anatomy.md` (what the layers are, with real numbers) and
 | `src/qwen4_lens_model.py` | adapter for Qwen 4's 4-stream residual |
 | `src/compare_lenses.py` | compare our lens with a published one |
 | `src/eval_lens.py` | test a lens without a reference: has it settled, does it beat the logit lens on held-out prompts |
+| `src/prompt_end_check.py` | does a space at the end of the prompt change the evaluation results? Also compares two lenses (report 6.4) |
+| `src/length_test.py` | do short prompts make a weaker lens? Tested on Qwen3.5-0.8B (report 6.16) |
+| `src/swaps_other_lens.py` | the two-step swaps with a second Qwen 4 lens (report 6.8) |
 | `src/run_evals.py` | Anthropic's evaluation sets and the jlens-replication tests: probing, truncation, ablation |
 | `src/llama_ffi.py` | Python bridge to llama.cpp's Windows DLLs (struct layouts of build b13146) |
 | `src/gguf_session.py` | run a GGUF model, catch every layer, edit layers mid-run |
